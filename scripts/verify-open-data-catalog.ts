@@ -102,11 +102,13 @@ import {
   COCT_AGOL_SERVICES_CATALOG_URL,
   COCT_HUB_ITEM_IDS,
   COCT_ODP_LAYERS,
+  COCT_ODP_SERVICE_CONTRACTS,
   WCG_SERVICES,
   selectCoctCatalogServices,
   type ArcGisLayerEndpoint,
   type CoctCatalogDatasetKey,
   type CoctCatalogServiceEntry,
+  type OdpServiceContract,
 } from '../src/registry/gisEndpoints';
 import {
   MAP_LAYERS,
@@ -245,6 +247,19 @@ export interface OdpRegistryGeometryMismatch {
   liveGeometryType: RegistryGeometryType | 'unknown';
 }
 
+export interface OdpServiceContractCheckResult {
+  contractId: string;
+  service: string;
+  endpointKey: string;
+  url: string;
+  expectedGeometryType: Exclude<RegistryGeometryType, 'unknown'>;
+  liveGeometryType: RegistryGeometryType | 'unknown';
+  requiredFields: string[];
+  missingFields: string[];
+  passed: boolean;
+  errors: string[];
+}
+
 export interface OdpRegistryGeometryProbeResult {
   endpointKey: string;
   url: string;
@@ -254,6 +269,7 @@ export interface OdpRegistryGeometryProbeResult {
   liveGeometryType: RegistryGeometryType | 'unknown';
   registeredLayerIds: string[];
   mismatches: OdpRegistryGeometryMismatch[];
+  serviceContractChecks?: OdpServiceContractCheckResult[];
   passed: boolean;
   errors: string[];
   latencyMs: number;
@@ -342,6 +358,8 @@ export interface DriftVerificationReport {
     storyChaptersPassed: number;
     connectorProjectionsTotal: number;
     connectorProjectionsPassed: number;
+    serviceContractsTotal: number;
+    serviceContractsPassed: number;
     snapshotDiffCount: number;
     codeChecksPassed: boolean;
     allPassed: boolean;
@@ -350,6 +368,7 @@ export interface DriftVerificationReport {
   wcgMapServers: WcgMapServerProbeResult[];
   odpRegistryGeometries: OdpRegistryGeometryProbeResult[];
   coctOdpLayers: CoctOdpLayerProbeResult[];
+  serviceContracts: OdpServiceContractCheckResult[];
   hubItems: CoctHubItemProbeResult[];
   coctCatalogDiscovery: CoctCatalogDiscoveryProbeResult;
   datasets: DatasetProbeResult[];
@@ -877,11 +896,66 @@ export async function probeWcgMapServerSources(
   );
 }
 
+export function validateOdpServiceContracts(
+  contracts: readonly OdpServiceContract[] = COCT_ODP_SERVICE_CONTRACTS,
+  coctOdpLayers: readonly CoctOdpLayerProbeResult[],
+): OdpServiceContractCheckResult[] {
+  const probeByKey = new Map(coctOdpLayers.map((layer) => [layer.key, layer]));
+
+  return contracts.map((contract) => {
+    const probe = probeByKey.get(contract.endpointKey);
+    const errors: string[] = [];
+    const requiredFields = [...contract.requiredFields];
+    let missingFields: string[] = [];
+    let liveGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
+    const url = probe?.url ?? COCT_ODP_LAYERS[contract.endpointKey]?.url ?? '';
+
+    if (!probe) {
+      errors.push(
+        `Service contract "${contract.id}" (${contract.service}) references endpoint "${contract.endpointKey}" which was not probed`,
+      );
+    } else if (probe.actualGeometryType === 'unknown') {
+      errors.push(
+        `Service contract "${contract.id}" (${contract.service}) could not verify "${contract.endpointKey}": ${probe.errors.join('; ') || 'unknown upstream geometryType'}`,
+      );
+    } else {
+      liveGeometryType = probe.actualGeometryType;
+      if (probe.actualGeometryType !== contract.expectedGeometryType) {
+        errors.push(
+          `Service contract "${contract.id}" (${contract.service}) expects geometryType "${contract.expectedGeometryType}" on "${contract.endpointKey}", but upstream serves "${probe.actualGeometryType}" (${probe.arcgisGeometryType ?? 'unknown'})`,
+        );
+      }
+
+      const upstreamFieldSet = new Set(probe.upstreamFields);
+      missingFields = requiredFields.filter((f) => !upstreamFieldSet.has(f));
+      if (missingFields.length > 0) {
+        errors.push(
+          `Service contract "${contract.id}" (${contract.service}) requires field(s) [${missingFields.join(', ')}] absent from upstream "${contract.endpointKey}"`,
+        );
+      }
+    }
+
+    return {
+      contractId: contract.id,
+      service: contract.service,
+      endpointKey: contract.endpointKey,
+      url,
+      expectedGeometryType: contract.expectedGeometryType,
+      liveGeometryType,
+      requiredFields,
+      missingFields,
+      passed: errors.length === 0,
+      errors,
+    };
+  });
+}
+
 export async function probeOdpRegistryGeometries(
   odpLayers: Readonly<Record<string, ArcGisLayerEndpoint>> = COCT_ODP_LAYERS,
   registryLayers: readonly CanonicalLayerDefinition[] = MAP_LAYERS,
   timeoutMs = 20000,
   fetchFn: typeof fetch = fetch,
+  serviceContracts: readonly OdpServiceContract[] = [],
 ): Promise<OdpRegistryGeometryProbeResult[]> {
   const registryByUrl = new Map<string, CanonicalLayerDefinition[]>();
   for (const layer of registryLayers) {
@@ -889,6 +963,13 @@ export async function probeOdpRegistryGeometries(
     const list = registryByUrl.get(layer.url) ?? [];
     list.push(layer);
     registryByUrl.set(layer.url, list);
+  }
+
+  const contractsByKey = new Map<string, OdpServiceContract[]>();
+  for (const contract of serviceContracts) {
+    const list = contractsByKey.get(contract.endpointKey) ?? [];
+    list.push(contract);
+    contractsByKey.set(contract.endpointKey, list);
   }
 
   return Promise.all(
@@ -901,6 +982,8 @@ export async function probeOdpRegistryGeometries(
       let liveGeometryType: RegistryGeometryType | 'unknown' = 'unknown';
       const registeredLayers = registryByUrl.get(endpoint.url) ?? [];
       const mismatches: OdpRegistryGeometryMismatch[] = [];
+      const endpointContracts = contractsByKey.get(endpointKey) ?? [];
+      let serviceContractChecks: OdpServiceContractCheckResult[] = [];
 
       try {
         const res = await fetchJsonWithTimeout(`${endpoint.url}?f=json`, timeoutMs, fetchFn);
@@ -913,6 +996,7 @@ export async function probeOdpRegistryGeometries(
           const meta = res.body as {
             name?: string;
             geometryType?: string | null;
+            fields?: Array<{ name?: unknown }>;
             error?: { code?: number; message?: string };
           };
           if (meta.error) {
@@ -925,6 +1009,13 @@ export async function probeOdpRegistryGeometries(
             liveArcGisGeometryType =
               typeof meta.geometryType === 'string' ? meta.geometryType : null;
             liveGeometryType = mapArcGisGeometryToRegistryType(liveArcGisGeometryType);
+            const upstreamFields = Array.isArray(meta.fields)
+              ? sortStrings(
+                  meta.fields
+                    .map((f) => (typeof f?.name === 'string' ? f.name : ''))
+                    .filter(Boolean),
+                )
+              : [];
             if (liveGeometryType === 'unknown') {
               errors.push(
                 `Upstream endpoint reported unsupported or missing geometryType "${liveArcGisGeometryType ?? 'null'}"`,
@@ -943,6 +1034,27 @@ export async function probeOdpRegistryGeometries(
                   );
                 }
               }
+
+              if (endpointContracts.length > 0) {
+                const probeProxy: CoctOdpLayerProbeResult = {
+                  key: endpointKey,
+                  url: endpoint.url,
+                  httpStatus,
+                  upstreamName: actualName,
+                  arcgisGeometryType: liveArcGisGeometryType,
+                  actualGeometryType: liveGeometryType,
+                  upstreamFields,
+                  registryMatches: [],
+                  mismatchedRegistryLayers: [],
+                  passed: true,
+                  errors: [],
+                  latencyMs: 0,
+                };
+                serviceContractChecks = validateOdpServiceContracts(endpointContracts, [probeProxy]);
+                for (const check of serviceContractChecks) {
+                  errors.push(...check.errors);
+                }
+              }
             }
           }
         }
@@ -959,6 +1071,7 @@ export async function probeOdpRegistryGeometries(
         liveGeometryType,
         registeredLayerIds: registeredLayers.map((layer) => layer.id),
         mismatches,
+        ...(serviceContractChecks.length > 0 ? { serviceContractChecks } : {}),
         passed: errors.length === 0,
         errors,
         latencyMs: Date.now() - start,
@@ -1497,7 +1610,13 @@ export async function runVerification(options?: {
   ] = await Promise.all([
     probeWcgHealth(timeoutMs, fetchFn),
     probeWcgMapServerSources(WCG_MAPSERVER_SOURCES, timeoutMs, fetchFn),
-    probeOdpRegistryGeometries(COCT_ODP_LAYERS, MAP_LAYERS, timeoutMs, fetchFn),
+    probeOdpRegistryGeometries(
+      COCT_ODP_LAYERS,
+      MAP_LAYERS,
+      timeoutMs,
+      fetchFn,
+      COCT_ODP_SERVICE_CONTRACTS,
+    ),
     Promise.all(odpEntries.map(([key, ep]) => probeCoctOdpLayer(key, ep.url, timeoutMs, fetchFn))),
     probeCoctHubItems(timeoutMs, fetchFn),
     probeCoctCatalogDiscovery(timeoutMs, fetchFn),
@@ -1510,6 +1629,11 @@ export async function runVerification(options?: {
   ]);
 
   const storyChapters = verifyStoryChapters(datasets);
+  const serviceContracts = validateOdpServiceContracts(
+    COCT_ODP_SERVICE_CONTRACTS,
+    coctOdpLayers,
+  );
+  const serviceContractsPassed = serviceContracts.filter((c) => c.passed).length;
   const datasetsPassed = datasets.filter((d) => d.passed).length;
   const missingKeyFieldsTotal = datasets.reduce(
     (sum, d) => sum + d.missingKeyFields.length,
@@ -1541,7 +1665,8 @@ export async function runVerification(options?: {
     coctCatalogDiscovery.passed &&
     datasetsPassed === datasets.length &&
     storyChaptersPassed === storyChapters.length &&
-    connectorProjectionsPassed === connectorProjections.length;
+    connectorProjectionsPassed === connectorProjections.length &&
+    serviceContractsPassed === serviceContracts.length;
 
   const liveSnapshot = buildSnapshotFromProbes(datasets, wcgMapServers, coctOdpLayers);
 
@@ -1585,6 +1710,8 @@ export async function runVerification(options?: {
         storyChaptersPassed,
         connectorProjectionsTotal: connectorProjections.length,
         connectorProjectionsPassed,
+        serviceContractsTotal: serviceContracts.length,
+        serviceContractsPassed,
         snapshotDiffCount: snapshotDiffs.length,
         codeChecksPassed,
         allPassed,
@@ -1593,6 +1720,7 @@ export async function runVerification(options?: {
       wcgMapServers,
       odpRegistryGeometries,
       coctOdpLayers,
+      serviceContracts,
       hubItems,
       coctCatalogDiscovery,
       datasets,
@@ -1714,6 +1842,20 @@ function formatTextReport(report: DriftVerificationReport, writeSnapshot: boolea
     );
     if (proj.errors.length > 0) {
       lines.push(`         Errors: ${proj.errors.join('; ')}`);
+    }
+  }
+
+  lines.push('');
+  lines.push(
+    `Downstream Service Contracts (${report.summary.serviceContractsPassed}/${report.summary.serviceContractsTotal} passed):`,
+  );
+  for (const sc of report.serviceContracts) {
+    const status = sc.passed ? 'PASS' : 'FAIL';
+    lines.push(
+      `  [${status}] ${sc.contractId.padEnd(36)} | endpoint=${sc.endpointKey.padEnd(32)} | geom=${sc.expectedGeometryType}/${sc.liveGeometryType} | missingFields=${sc.missingFields.length}`,
+    );
+    if (sc.errors.length > 0) {
+      lines.push(`         Errors: ${sc.errors.join('; ')}`);
     }
   }
 

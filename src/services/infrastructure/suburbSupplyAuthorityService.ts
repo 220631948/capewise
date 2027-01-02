@@ -4,15 +4,16 @@
  * PURPOSE:
  *   Browser helper resolving a Cape Town suburb's dominant electricity supply
  *   authority ('CCT' | 'ESKOM' | 'MIXED' | 'UNKNOWN') from CoCT Open Data
- *   Portal layer ODP_SPLIT_1/FeatureServer/3 and nearby mapped substations
- *   from ODP_SPLIT_1/FeatureServer/0 via /api/proxy.
+ *   Portal layer ODP_SPLIT_1/FeatureServer/3 and serving substations from
+ *   ODP_SPLIT_12/FeatureServer/37 and ODP_SPLIT_12/FeatureServer/36 via /api/proxy.
  *
  * RESPONSIBILITIES:
  *   - Look up the suburb geometry envelope from Valuations_Suburbs.
  *   - Query ODP_SPLIT_1/FeatureServer/3 with returnGeometry=false to aggregate
  *     intersecting SUPPLY_AUTHORITY polygons into CCT, ESKOM, MIXED, or UNKNOWN.
- *   - Query ODP_SPLIT_1/FeatureServer/0 to list mapped substations intersecting
- *     the suburb envelope.
+ *   - Query ODP_SPLIT_12/FeatureServer/37 (distribution) and
+ *     ODP_SPLIT_12/FeatureServer/36 (transmission) to list serving substations
+ *     intersecting the suburb envelope.
  *   - Fail closed to authority: 'UNKNOWN' on any upstream error or timeout.
  *
  * ARCHITECTURE ROLE:
@@ -211,22 +212,36 @@ export async function querySuburbSupplyAuthority(
     });
     const saUrl = `${COCT_ODP_LAYERS.electricitySupplyAuthority.url}/query?${saParams.toString()}`;
 
-    const subParams = new URLSearchParams({
+    const dxParams = new URLSearchParams({
       where: '1=1',
       geometry: envelopeStr,
       geometryType: 'esriGeometryEnvelope',
       inSR: '4326',
       spatialRel: 'esriSpatialRelIntersects',
       returnGeometry: 'false',
-      outFields: '*',
-      resultRecordCount: '10',
+      outFields: 'OBJECTID,MAINSUBSTATION,VOLTAGE',
+      resultRecordCount: '15',
       f: 'json',
     });
-    const subUrl = `${COCT_ODP_LAYERS.electricitySubstations.url}/query?${subParams.toString()}`;
+    const dxUrl = `${COCT_ODP_LAYERS.electricityDistributionCapacity.url}/query?${dxParams.toString()}`;
 
-    const [saJson, subJson] = await Promise.all([
+    const txParams = new URLSearchParams({
+      where: '1=1',
+      geometry: envelopeStr,
+      geometryType: 'esriGeometryEnvelope',
+      inSR: '4326',
+      spatialRel: 'esriSpatialRelIntersects',
+      returnGeometry: 'false',
+      outFields: 'OBJECTID,Substation,Voltage_kV',
+      resultRecordCount: '15',
+      f: 'json',
+    });
+    const txUrl = `${COCT_ODP_LAYERS.electricityTransmissionCapacity.url}/query?${txParams.toString()}`;
+
+    const [saJson, dxJson, txJson] = await Promise.all([
       fetchProxiedJson(saUrl, fetchImpl, options?.signal),
-      fetchProxiedJson(subUrl, fetchImpl, options?.signal),
+      fetchProxiedJson(dxUrl, fetchImpl, options?.signal),
+      fetchProxiedJson(txUrl, fetchImpl, options?.signal),
     ]);
 
     const saFeatures = Array.isArray(saJson?.features) ? saJson.features : [];
@@ -237,8 +252,9 @@ export async function querySuburbSupplyAuthority(
     });
     const authority = summarizeSuburbSupplyAuthorities(rawAuthorities);
 
-    const subFeatures = Array.isArray(subJson?.features) ? subJson.features : [];
-    const substations = extractSubstationNames(subFeatures);
+    const dxFeatures = Array.isArray(dxJson?.features) ? dxJson.features : [];
+    const txFeatures = Array.isArray(txJson?.features) ? txJson.features : [];
+    const substations = extractSubstationNames([...dxFeatures, ...txFeatures]);
 
     return {
       suburb: trimmed,

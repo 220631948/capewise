@@ -107,7 +107,7 @@ export type WayleaveConflictLayerKey =
   | 'heritage'
   | 'electricitySubstations';
 
-export type WayleaveLayerStatus = 'conflict' | 'clear' | 'unverified' | 'truncated';
+export type WayleaveLayerStatus = 'conflict' | 'clear' | 'unverified' | 'truncated' | 'advisory';
 
 export type CorridorDensityStatus = 'verified' | 'unverified' | 'truncated';
 
@@ -182,8 +182,11 @@ const DEFAULT_TIMEOUT_MS = 8_000;
 export const CORRIDOR_WAYLEAVE_DISCLAIMER =
   'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary GIS screening against City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit, utility clearance, or Professional Land Surveyor (PLS) certified plan.';
 
+export const CORRIDOR_SUBSTATION_POINT_ADVISORY =
+  'No public City of Cape Town substation point layer exists; formal municipal wayleave confirmation is required before excavation.';
+
 interface ConflictLayerSpec {
-  key: WayleaveConflictLayerKey;
+  key: Exclude<WayleaveConflictLayerKey, 'electricitySubstations'>;
   label: string;
   datasetName: string;
   url: string;
@@ -214,14 +217,6 @@ export const WAYLEAVE_CONFLICT_LAYER_SPECS: readonly ConflictLayerSpec[] = Objec
     datasetName: 'CoCT Heritage Overlay (ODP_SPLIT_3/3)',
     url: COCT_ODP_LAYERS.heritage.url,
     labelFields: ['HERITAGE_NAME', 'SITE_NAME', 'NAME', 'GRADE', 'HPOZ_NAME', 'OBJECTID'],
-    maxRecords: 200,
-  },
-  {
-    key: 'electricitySubstations',
-    label: 'Electricity Substations',
-    datasetName: 'CoCT Electricity Substations (ODP_SPLIT_1/0)',
-    url: COCT_ODP_LAYERS.electricitySubstations.url,
-    labelFields: ['SUB_NAME', 'NAME', 'SUBSTATION', 'VOLTAGE', 'OBJECTID'],
     maxRecords: 200,
   },
 ]);
@@ -773,6 +768,23 @@ export async function screenCorridorWayleave(
         : null,
     });
   }
+
+  // CoCT publishes no public substation point layer (ODP_SPLIT_1/0 serves
+  // citywide distribution district polygons). Report explicit advisory status
+  // instead of generating false 0m district-polygon conflicts.
+  conflicts.push({
+    key: 'electricitySubstations',
+    label: 'Electricity Substations',
+    datasetName: 'No public CoCT substation point layer',
+    datasetUrl: '',
+    status: 'advisory',
+    truncated: false,
+    overlapCount: 0,
+    nearestDistanceMeters: null,
+    markers: [],
+    retrievedAt,
+    errorReason: CORRIDOR_SUBSTATION_POINT_ADVISORY,
+  });
 
   return {
     corridorName: input.corridorName?.trim() || 'Proposed Trench Corridor',

@@ -909,7 +909,7 @@ export const MAP_LAYER_REGISTRY: CanonicalLayerDefinition[] = [
     defaultVisible: false,
     visible: false,
     style: { color: '#fbbf24', fillOpacity: 0.18, outlineColor: '#d97706', lineWidth: 1.5, icon: 'zap' },
-    url: COCT_ODP_LAYERS.electricitySubstations.url,
+    url: COCT_ODP_LAYERS.electricityDistributionDistricts.url,
     licenceDatasetId: 'DATA-025',
     attribution: 'City of Cape Town',
     legend: { type: 'color', items: [{ label: 'Electricity Generation & Distribution District', color: '#fbbf24' }] },

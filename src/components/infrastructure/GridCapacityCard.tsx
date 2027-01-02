@@ -45,11 +45,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import type { GridCapacityResult, SupplyAuthority } from '@/types/gridCapacity';
-import {
-  evaluateWheelingEligibility,
-  formatSubstationDistance,
-} from '@/services/infrastructure/wheelingEligibilityService';
+import type { GridCapacityResult, ServingSubstationInfo, SupplyAuthority } from '@/types/gridCapacity';
+import { evaluateWheelingEligibility } from '@/services/infrastructure/wheelingEligibilityService';
 
 export interface GridCapacityCardProps {
   result: GridCapacityResult;
@@ -99,6 +96,34 @@ export const GridCapacityCard: React.FC<GridCapacityCardProps> = ({
   const isUnavailable = result.evidenceTier === 'UPSTREAM_UNAVAILABLE';
   const supplyAuthority: SupplyAuthority = result.supplyAuthority ?? 'UNKNOWN';
   const supplyBadge = getSupplyAuthorityBadge(supplyAuthority);
+  const servingSubstation: ServingSubstationInfo | null =
+    result.servingSubstation ??
+    (() => {
+      const dx = result.distributionZones.find((z) => Boolean(z.mainSubstation));
+      if (dx?.mainSubstation) {
+        return {
+          objectId: dx.objectId,
+          name: dx.mainSubstation,
+          voltageKv: dx.voltageKv,
+          voltageLabel:
+            dx.voltageLabel ?? (dx.voltageKv !== null ? `${dx.voltageKv} kV` : null),
+          sourceLayer: 'ODP_SPLIT_12/FeatureServer/37',
+          zoneType: 'distribution',
+        };
+      }
+      const tx = result.transmissionZones.find((z) => Boolean(z.substation));
+      if (tx?.substation) {
+        return {
+          objectId: tx.objectId,
+          name: tx.substation,
+          voltageKv: tx.voltageKv,
+          voltageLabel: tx.voltageKv !== null ? `${tx.voltageKv} kV` : null,
+          sourceLayer: 'ODP_SPLIT_12/FeatureServer/36',
+          zoneType: 'transmission',
+        };
+      }
+      return null;
+    })();
   const wheeling = evaluateWheelingEligibility({
     supplyAuthority,
     zoning,
@@ -198,25 +223,27 @@ export const GridCapacityCard: React.FC<GridCapacityCardProps> = ({
 
       <p className="text-sm text-fg-primary">{statusConfig.description}</p>
 
-      {result.nearestSubstation && (
+      {servingSubstation && (
         <div
-          data-testid="nearest-substation-readout"
+          data-testid="serving-substation-readout"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-default bg-muted px-3 py-2 text-xs"
         >
           <div className="flex items-center gap-2 min-w-0">
             <MapPin className="h-3.5 w-3.5 shrink-0 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-            <span className="text-fg-secondary">Nearest mapped substation:</span>
+            <span className="text-fg-secondary">Serving substation capacity zone:</span>
             <span className="font-semibold text-fg-primary truncate">
-              {result.nearestSubstation.name ?? 'Mapped substation'}
+              {servingSubstation.name}
             </span>
-            {result.nearestSubstation.voltageLabel && (
+            {servingSubstation.voltageLabel && (
               <span className="font-mono text-fg-secondary">
-                ({result.nearestSubstation.voltageLabel})
+                ({servingSubstation.voltageLabel})
               </span>
             )}
           </div>
-          <span className="font-mono tabular-nums font-semibold text-fg-primary">
-            {formatSubstationDistance(result.nearestSubstation.distanceMeters)}
+          <span className="font-mono text-fg-secondary">
+            {servingSubstation.zoneType === 'distribution'
+              ? 'Distribution zone'
+              : 'Transmission zone'}
           </span>
         </div>
       )}

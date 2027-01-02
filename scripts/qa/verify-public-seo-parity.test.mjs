@@ -65,6 +65,7 @@ import {
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
 } from '../../src/config/publicNavCatalog.ts';
+import { getPublicNavReadiness } from '../../src/config/publicNavReadiness.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -456,7 +457,7 @@ describe('Public SEO, crawler, header, and landing-link parity drift guard', () 
       footerSection.includes('readyExplorerRoutes.map') &&
       publicLayoutSrc.includes('getReadyPublicExplorerRoutes(')
     ) {
-      for (const entry of getReadyPublicExplorerRoutes({})) {
+      for (const entry of getReadyPublicExplorerRoutes(getPublicNavReadiness())) {
         footerTargets.add(entry.canonicalTarget);
       }
     }

@@ -190,7 +190,7 @@ const FALLBACK_VECTOR_LAYERS: VectorLayerConfig[] = [
   {
     id: 'electricity_substations',
     name: 'Electricity Generation & Distribution Districts',
-    url: COCT_ODP_LAYERS.electricitySubstations.url,
+    url: COCT_ODP_LAYERS.electricityDistributionDistricts.url,
     color: '#fbbf24',
     outlineColor: '#d97706',
     outlineWidth: 1.5,

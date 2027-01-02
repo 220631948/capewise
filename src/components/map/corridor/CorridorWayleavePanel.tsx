@@ -56,6 +56,7 @@ import {
   CheckCircle2,
   Download,
   HelpCircle,
+  Info,
   Loader2,
   PenTool,
   RefreshCw,
@@ -117,6 +118,14 @@ function StatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
       <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning shrink-0">
         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         Partial (truncated)
+      </span>
+    );
+  }
+  if (layer.status === 'advisory') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-info/40 bg-state-info/10 px-2 py-0.5 text-[11px] font-semibold text-state-info shrink-0">
+        <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+        Advisory
       </span>
     );
   }
@@ -433,8 +442,11 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                   <div className="min-w-0">
                     <div className="font-medium text-fg-primary truncate">{layer.label}</div>
                     <div className="text-[11px] text-fg-secondary truncate">
-                      {layer.status === 'unverified'
-                        ? layer.errorReason || 'Upstream layer did not respond'
+                      {layer.status === 'advisory'
+                        ? layer.errorReason ||
+                          'No public substation point layer; formal wayleave confirmation required'
+                        : layer.status === 'unverified'
+                          ? layer.errorReason || 'Upstream layer did not respond'
                         : layer.status === 'truncated'
                           ? layer.nearestDistanceMeters !== null
                             ? `Nearest: ${layer.nearestDistanceMeters} m · Partial (truncated)`

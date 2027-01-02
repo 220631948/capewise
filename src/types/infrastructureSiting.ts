@@ -66,6 +66,7 @@ export type BufferCheckStatus =
   | 'CLEAR'
   | 'FLAGGED'
   | 'PRESENT'
+  | 'ADVISORY'
   | 'UNAVAILABLE';
 
 export interface SpatialBufferCheckResult {

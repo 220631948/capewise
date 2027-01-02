@@ -321,6 +321,10 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
         container.querySelector('[data-testid="conflict-layer-railway"]')?.textContent?.includes('Conflict (1)'),
         'Railway conflict count must render',
       );
+      assert.ok(
+        container.querySelector('[data-testid="conflict-layer-electricitySubstations"]')?.textContent?.includes('Advisory'),
+        'Electricity substations must render explicit Advisory status rather than Clear',
+      );
 
       // Itemized markers & BoQ section must be blurred prior to lead submission
       const teaser = container.querySelector('[data-testid="blurred-teaser-content"]');
@@ -392,11 +396,21 @@ describe('WayleaveScreenerPage — interactive screening, fail-closed unverified
         'Failed address layer must render Unverified',
       );
 
-      for (const key of ['railway', 'wetlands', 'heritage', 'electricitySubstations']) {
+      for (const key of ['railway', 'wetlands', 'heritage']) {
         const layerText = container.querySelector(`[data-testid="conflict-layer-${key}"]`)?.textContent ?? '';
         assert.ok(layerText.includes('Unverified'), `${key} must render fail-closed Unverified status`);
         assert.ok(!layerText.includes('Clear'), `${key} must never render Clear when upstream fails`);
       }
+      const substationText =
+        container.querySelector('[data-testid="conflict-layer-electricitySubstations"]')?.textContent ?? '';
+      assert.ok(
+        substationText.includes('Advisory'),
+        'electricitySubstations must render explicit Advisory status',
+      );
+      assert.ok(
+        !substationText.includes('Clear'),
+        'electricitySubstations must never render Clear',
+      );
 
       // Attempt lead submission when backend returns 503
       const emailInput = container.querySelector('#wayleave-lead-email') as HTMLInputElement | null;

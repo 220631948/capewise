@@ -66,10 +66,7 @@ function makeMockFetch(opts: {
       }));
 
     if (url.includes('ODP_SPLIT_1/FeatureServer/0')) {
-      return new Response(
-        JSON.stringify({ features: makePointFeatures(opts.bufferCounts?.substations ?? 1) }),
-        { status: 200 },
-      );
+      throw new Error('ODP_SPLIT_1/FeatureServer/0 must not be queried by infrastructureSitingService');
     }
     if (url.includes('ODP_SPLIT_6/FeatureServer/8')) {
       return new Response(
@@ -198,6 +195,15 @@ describe('infrastructureSitingService', () => {
     assert.equal(result.notices.statutoryDisclaimer, STATUTORY_DISCLAIMER);
     assert.equal(result.notices.gridCapacityNotice, GRID_CAPACITY_STATUTORY_NOTICE);
     assert.equal(result.notices.unmappedSupplyNoteApplied, false);
+    const subBuffer = result.buffers.find((b) => b.layerKey === 'electricitySubstations');
+    assert.equal(subBuffer?.status, 'ADVISORY');
+    assert.equal(subBuffer?.featureCount, null);
+    assert.equal(subBuffer?.nearestDistanceM, null);
+    assert.match(subBuffer?.note ?? '', /no public city of cape town substation point layer/i);
+    assert.equal(
+      result.provenance.sourcesQueried.some((u) => u.includes('ODP_SPLIT_1/FeatureServer/0')),
+      false,
+    );
   });
 
   it('fails closed on unmapped Eskom direct-supply areas (NO_MAPPED_CAPACITY_ZONE)', async () => {
@@ -253,7 +259,11 @@ describe('infrastructureSitingService', () => {
     assert.equal(result.substationSummary.installedMva, null);
     assert.equal(result.substationSummary.spareBreakers, null);
     for (const buf of result.buffers) {
-      assert.equal(buf.status, 'UNAVAILABLE');
+      if (buf.layerKey === 'electricitySubstations') {
+        assert.equal(buf.status, 'ADVISORY');
+      } else {
+        assert.equal(buf.status, 'UNAVAILABLE');
+      }
       assert.equal(buf.featureCount, null);
       assert.equal(buf.nearestDistanceM, null);
     }

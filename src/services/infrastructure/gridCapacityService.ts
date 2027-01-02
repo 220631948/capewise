@@ -61,14 +61,11 @@ import type {
   GridCapacityResult,
   GridEnergizabilityTier,
   PublicGridCapacityPreview,
+  ServingSubstationInfo,
   SupplyAuthority,
   TransmissionCapacityZone,
 } from '../../types/gridCapacity';
-import {
-  findNearestSubstation,
-  normalizeSupplyAuthority,
-  type RawSubstationFeature,
-} from './wheelingEligibilityService';
+import { normalizeSupplyAuthority } from './wheelingEligibilityService';
 
 /** Minimum indicative firm/installed capacity threshold (MVA) for ENERGIZABLE tier. */
 export const ENERGIZABLE_MVA_THRESHOLD = 5;
@@ -86,12 +83,9 @@ export const ODP_SPLIT_1_HOSTS = [
 const TX_LAYER_ID = 36;
 const DX_LAYER_ID = 37;
 const SUPPLY_AUTHORITY_LAYER_ID = 3;
-const SUBSTATIONS_LAYER_ID = 0;
-const SUBSTATIONS_SEARCH_RADIUS_METERS = 5_000;
 const TX_SOURCE_ID = 'ODP_SPLIT_12/FeatureServer/36';
 const DX_SOURCE_ID = 'ODP_SPLIT_12/FeatureServer/37';
 const SUPPLY_AUTHORITY_SOURCE_ID = 'ODP_SPLIT_1/FeatureServer/3';
-const SUBSTATIONS_SOURCE_ID = 'ODP_SPLIT_1/FeatureServer/0';
 const TX_OUT_FIELDS = 'OBJECTID,Status,Voltage_kV,Instld_MVA,NumSpreBkr,Year,Substation';
 const DX_OUT_FIELDS =
   'OBJECTID,MAINSUBSTATION,VOLTAGE,Instld_MVA,Firm_MVA,Firm,Spare,Trfr,NumSpreBkr,TX_DX,I3ph_kA1,I3ph_kA2,Year';
@@ -297,6 +291,38 @@ function mapDistribution(features: RawEsriFeature[]): DistributionCapacityZone[]
   });
 }
 
+function deriveServingSubstation(
+  distributionZones: readonly DistributionCapacityZone[],
+  transmissionZones: readonly TransmissionCapacityZone[],
+): ServingSubstationInfo | null {
+  for (const dx of distributionZones) {
+    if (dx.mainSubstation) {
+      return {
+        objectId: dx.objectId,
+        name: dx.mainSubstation,
+        voltageKv: dx.voltageKv,
+        voltageLabel:
+          dx.voltageLabel ?? (dx.voltageKv !== null ? `${dx.voltageKv} kV` : null),
+        sourceLayer: DX_SOURCE_ID,
+        zoneType: 'distribution',
+      };
+    }
+  }
+  for (const tx of transmissionZones) {
+    if (tx.substation) {
+      return {
+        objectId: tx.objectId,
+        name: tx.substation,
+        voltageKv: tx.voltageKv,
+        voltageLabel: tx.voltageKv !== null ? `${tx.voltageKv} kV` : null,
+        sourceLayer: TX_SOURCE_ID,
+        zoneType: 'transmission',
+      };
+    }
+  }
+  return null;
+}
+
 export async function queryGridCapacity(
   query: GridCapacityQuery,
   deps: GridCapacityDependencies = {},
@@ -340,7 +366,7 @@ export async function queryGridCapacity(
   };
 
   const task = (async (): Promise<GridCapacityResult> => {
-    const [txRes, dxRes, saRes, subRes] = await Promise.all([
+    const [txRes, dxRes, saRes] = await Promise.all([
       queryLayer(TX_LAYER_ID, TX_OUT_FIELDS, coords, resolvedDeps, nowMs),
       queryLayer(DX_LAYER_ID, DX_OUT_FIELDS, coords, resolvedDeps, nowMs),
       queryLayer(
@@ -349,18 +375,6 @@ export async function queryGridCapacity(
         coords,
         split1Deps,
         nowMs,
-      ),
-      queryLayer(
-        SUBSTATIONS_LAYER_ID,
-        '*',
-        coords,
-        split1Deps,
-        nowMs,
-        {
-          returnGeometry: true,
-          distanceMeters: SUBSTATIONS_SEARCH_RADIUS_METERS,
-          resultRecordCount: 15,
-        },
       ),
     ]);
 
@@ -375,7 +389,6 @@ export async function queryGridCapacity(
         TX_SOURCE_ID,
         DX_SOURCE_ID,
         SUPPLY_AUTHORITY_SOURCE_ID,
-        SUBSTATIONS_SOURCE_ID,
       ],
     };
 
@@ -383,15 +396,10 @@ export async function queryGridCapacity(
       ? resolveSupplyAuthorityFromFeatures(saRes.features)
       : { supplyAuthority: 'UNKNOWN' as const, supplyAuthorityRaw: null };
 
-    const nearestSubstation = subRes.ok
-      ? findNearestSubstation(coords, subRes.features as readonly RawSubstationFeature[])
-      : null;
-
     const failedSources: string[] = [];
     if (!txRes.ok) failedSources.push(TX_SOURCE_ID);
     if (!dxRes.ok) failedSources.push(DX_SOURCE_ID);
     if (!saRes.ok) failedSources.push(SUPPLY_AUTHORITY_SOURCE_ID);
-    if (!subRes.ok) failedSources.push(SUBSTATIONS_SOURCE_ID);
 
     if (!txRes.ok && !dxRes.ok) {
       return {
@@ -400,7 +408,8 @@ export async function queryGridCapacity(
         parcelSg26,
         supplyAuthority,
         supplyAuthorityRaw,
-        nearestSubstation,
+        servingSubstation: null,
+        nearestSubstation: null,
         transmissionZones: [],
         distributionZones: [],
         supplyAreaNote:
@@ -413,6 +422,7 @@ export async function queryGridCapacity(
 
     const transmissionZones = txRes.ok ? mapTransmission(txRes.features) : [];
     const distributionZones = dxRes.ok ? mapDistribution(dxRes.features) : [];
+    const servingSubstation = deriveServingSubstation(distributionZones, transmissionZones);
     const hasHit = transmissionZones.length > 0 || distributionZones.length > 0;
     const truncated = txRes.truncated || dxRes.truncated;
 
@@ -453,7 +463,8 @@ export async function queryGridCapacity(
       parcelSg26,
       supplyAuthority,
       supplyAuthorityRaw,
-      nearestSubstation,
+      servingSubstation,
+      nearestSubstation: null,
       transmissionZones,
       distributionZones,
       supplyAreaNote,

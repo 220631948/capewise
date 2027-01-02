@@ -64,6 +64,7 @@ import {
   ArrowRight,
   CheckCircle2,
   HelpCircle,
+  Info,
   Link as LinkIcon,
   Loader2,
   Lock,
@@ -126,6 +127,14 @@ function LayerStatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
       <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2.5 py-1 text-xs font-semibold text-state-warning">
         <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         Partial (truncated)
+      </span>
+    );
+  }
+  if (layer.status === 'advisory') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-info/40 bg-state-info/10 px-2.5 py-1 text-xs font-semibold text-state-info shrink-0">
+        <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        Advisory
       </span>
     );
   }
@@ -632,11 +641,14 @@ export const WayleaveScreenerPage: React.FC = () => {
                         {layer.label}
                       </div>
                       <div className="text-[11px] text-fg-secondary truncate">
-                        {layer.status === 'unverified'
-                          ? layer.errorReason || 'Upstream layer unavailable'
-                          : layer.status === 'truncated'
-                            ? 'Partial (truncated) — record limit reached'
-                            : layer.datasetName}
+                        {layer.status === 'advisory'
+                          ? layer.errorReason ||
+                            'No public substation point layer; formal wayleave confirmation required'
+                          : layer.status === 'unverified'
+                            ? layer.errorReason || 'Upstream layer unavailable'
+                            : layer.status === 'truncated'
+                              ? 'Partial (truncated) — record limit reached'
+                              : layer.datasetName}
                       </div>
                     </div>
                     <LayerStatusBadge layer={layer} />
@@ -724,11 +736,13 @@ export const WayleaveScreenerPage: React.FC = () => {
                       >
                         <span className="font-medium text-fg-primary truncate">{layer.label}</span>
                         <span className="font-mono tabular-nums text-fg-secondary shrink-0">
-                          {layer.status === 'unverified'
-                            ? 'Unverified'
-                            : layer.nearestDistanceMeters !== null
-                              ? `${layer.nearestDistanceMeters} m`
-                              : 'No features in bbox'}
+                          {layer.status === 'advisory'
+                            ? 'Advisory only'
+                            : layer.status === 'unverified'
+                              ? 'Unverified'
+                              : layer.nearestDistanceMeters !== null
+                                ? `${layer.nearestDistanceMeters} m`
+                                : 'No features in bbox'}
                         </span>
                       </div>
                     ))}
