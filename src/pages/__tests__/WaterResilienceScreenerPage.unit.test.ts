@@ -22,6 +22,12 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { WaterResilienceScreenerPage } from '@/pages/WaterResilienceScreenerPage';
 import {
+  PUBLIC_PARCEL_STORAGE_KEY,
+  PublicParcelProvider,
+  usePublicParcel,
+  type PublicParcelState,
+} from '@/contexts/PublicParcelContext';
+import {
   DOSSIER_TIERS,
   getPopiaWarrantyNotice,
 } from '@/components/commercial/DossierTierComparisonTable';
@@ -244,6 +250,105 @@ describe('WaterResilienceScreenerPage Unit & Interactive Suite', () => {
       );
       assert.ok(!/from\s+['"]maplibre-gl['"]/.test(source), `${name} must not import maplibre-gl`);
       assert.ok(!source.includes('§'), `${name} must spell out statutory sections in plain English`);
+    }
+  });
+
+  it('jsdom: hydrates from PublicParcelContext, resolves missing-zoning erf via PublicParcelLookupCard without fabricating SR1, and clears parcel context', async () => {
+    const { dom, restore } = setupJsdom('http://localhost/water-resilience');
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '8120',
+            suburb: 'NEWLANDS',
+            extentM2: 640,
+            coordinates: [18.4581, -33.9772],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    dom.window.sessionStorage.setItem(
+      PUBLIC_PARCEL_STORAGE_KEY,
+      JSON.stringify({ erf: '4512', suburb: 'Philippi' })
+    );
+
+    let latestParcel: Partial<PublicParcelState> = {};
+    const ParcelProbe: React.FC = () => {
+      const ctx = usePublicParcel();
+      latestParcel = ctx.parcel;
+      return null;
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/water-resilience'] },
+            React.createElement(
+              PublicParcelProvider,
+              null,
+              React.createElement(ParcelProbe),
+              React.createElement(WaterResilienceScreenerPage)
+            )
+          )
+        );
+      });
+
+      assert.ok(
+        container.textContent?.includes('Erf 4512'),
+        'Expected initial hydration from PublicParcelContext'
+      );
+
+      // Lookup an Erf whose payload omits zoning — must succeed without fabricating SR1
+      const erfInput = container.querySelector('input[id$="-erf-input"]') as HTMLInputElement | null;
+      assert.ok(erfInput, 'Expected shared PublicParcelLookupCard erf input');
+      const setter = Object.getOwnPropertyDescriptor(
+        dom.window.HTMLInputElement.prototype,
+        'value'
+      )?.set;
+
+      await act(async () => {
+        setter?.call(erfInput, '8120');
+        erfInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+      });
+
+      const form = erfInput.closest('form') as HTMLFormElement | null;
+      assert.ok(form, 'Expected erf lookup form');
+      await act(async () => {
+        form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      assert.equal(latestParcel.erf, '8120');
+      assert.equal(latestParcel.suburb, 'NEWLANDS');
+      assert.equal(latestParcel.zoning, null, 'Must not fabricate SR1 when zoning is absent');
+
+      const clearBtn = Array.from(
+        container.querySelectorAll('button') as NodeListOf<HTMLButtonElement>
+      ).find((b) => b.textContent?.trim() === 'Clear parcel');
+      assert.ok(clearBtn, 'Expected Clear parcel button');
+
+      await act(async () => {
+        clearBtn.click();
+      });
+
+      assert.equal(latestParcel.erf, null, 'Expected Clear parcel to clear PublicParcelContext');
+    } finally {
+      globalThis.fetch = originalFetch;
+      await act(async () => {
+        root.unmount();
+      });
+      restore();
     }
   });
 });

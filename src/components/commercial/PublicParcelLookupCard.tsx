@@ -42,6 +42,10 @@
  *           clear-parcel callbacks, and PublicParcelContext updates
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Added optional validated WGS84 coordinates passthrough on
+ *     ResolvedPublicParcel, requireZoning?: boolean (default true) for
+ *     non-zoning screeners, autoLookupInitialErf, useResolvedApiUrl, and
+ *     onLookupStart hooks.
  *   - 2026-12-30: Created to unify guest parcel lookup across /second-dwelling,
  *     /str-screener, and /rates.
  *
@@ -76,6 +80,11 @@ import {
 } from '@/hooks/useCommercialErfLookup';
 import { isValidSg26 } from '@/services/permitwise/sg26';
 import type { DmsUseEntry } from '@/services/permitwise/dms2015RulesMatrix';
+import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
+
+function extractValidatedCoordinates(raw: unknown): [number, number] | null {
+  return extractValidLngLat(raw, NULL_ISLAND_EPSILON_1E4);
+}
 
 export interface PublicParcelGuestPreview {
   sg26: string;
@@ -98,6 +107,7 @@ export interface ResolvedPublicParcel {
   zoning: string;
   extentM2: number | null;
   address: string;
+  coordinates?: [number, number] | null;
   guestPreview?: PublicParcelGuestPreview | null;
 }
 
@@ -115,6 +125,9 @@ export interface PublicParcelLookupCardProps {
   variant?: 'default' | 'editorial';
   enableErfLookup?: boolean;
   enableSg26Lookup?: boolean;
+  requireZoning?: boolean;
+  autoLookupInitialErf?: boolean;
+  useResolvedApiUrl?: boolean;
   erfSubmitLabel?: string;
   sg26SubmitLabel?: string;
   initialErf?: string;
@@ -123,6 +136,7 @@ export interface PublicParcelLookupCardProps {
   hasActiveParcel?: boolean;
   headerAction?: React.ReactNode;
   renderResolvedExtras?: (parcel: ResolvedPublicParcel) => React.ReactNode;
+  onLookupStart?: () => void;
   onParcelResolved?: (parcel: ResolvedPublicParcel) => void;
   onMissingZoning?: (notice: MissingZoningNotice) => void;
   onParcelCleared?: () => void;
@@ -156,6 +170,9 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
   variant = 'editorial',
   enableErfLookup = true,
   enableSg26Lookup = false,
+  requireZoning = true,
+  autoLookupInitialErf = false,
+  useResolvedApiUrl = false,
   erfSubmitLabel = 'Look up Erf',
   sg26SubmitLabel = 'Look up parcel',
   initialErf = '',
@@ -164,6 +181,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
   hasActiveParcel = false,
   headerAction,
   renderResolvedExtras,
+  onLookupStart,
   onParcelResolved,
   onMissingZoning,
   onParcelCleared,
@@ -184,6 +202,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
   const requestCounterRef = useRef<number>(0);
   const pendingFallbackSuggestionRef = useRef<CoctAddressSuggestion | null>(null);
   const resetErfLookupRef = useRef<() => void>(() => {});
+  const didAutoLookupRef = useRef<boolean>(false);
 
   // Sync controlled initial hints if they change externally (e.g., route query change)
   useEffect(() => {
@@ -251,6 +270,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
       const requestId = ++requestCounterRef.current;
       setLastLookupAction({ kind: 'sg26', sg26: candidate });
       setIsLookingUpSg26(true);
+      onLookupStart?.();
 
       try {
         const url = `/api/permitwise/parcels/${encodeURIComponent(candidate)}/zoning-feasibility`;
@@ -262,20 +282,27 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         if (requestCounterRef.current !== requestId) return;
 
         const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+        const resolvedCoordinates =
+          extractValidatedCoordinates(payload.coordinates) ??
+          extractValidatedCoordinates(fallbackSuggestion?.coordinates);
 
         if (response.status === 400 && payload.code === 'MISSING_PARCEL_FACTS') {
-          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+          if (
+            fallbackSuggestion &&
+            (!requireZoning || (fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()))
+          ) {
             commitResolvedParcel({
               sg26Code: candidate,
               erfNumber: fallbackSuggestion.erfNumber.trim(),
               suburb: fallbackSuggestion.suburb.trim(),
-              zoning: fallbackSuggestion.zoning.trim(),
+              zoning: (fallbackSuggestion.zoning ?? '').trim(),
               extentM2:
                 typeof fallbackSuggestion.extentM2 === 'number' &&
                 Number.isFinite(fallbackSuggestion.extentM2)
                   ? fallbackSuggestion.extentM2
                   : null,
               address: fallbackSuggestion.address.trim(),
+              coordinates: resolvedCoordinates,
               guestPreview: null,
             });
             return;
@@ -303,19 +330,23 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         }
 
         if (!response.ok || payload.success === false) {
-          // If an address suggestion already carried a verified zoning code, hydrate from it
-          if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+          // If an address suggestion already carried a verified zoning code (or zoning is not required), hydrate from it
+          if (
+            fallbackSuggestion &&
+            (!requireZoning || (fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()))
+          ) {
             commitResolvedParcel({
               sg26Code: candidate,
               erfNumber: fallbackSuggestion.erfNumber.trim(),
               suburb: fallbackSuggestion.suburb.trim(),
-              zoning: fallbackSuggestion.zoning.trim(),
+              zoning: (fallbackSuggestion.zoning ?? '').trim(),
               extentM2:
                 typeof fallbackSuggestion.extentM2 === 'number' &&
                 Number.isFinite(fallbackSuggestion.extentM2)
                   ? fallbackSuggestion.extentM2
                   : null,
               address: fallbackSuggestion.address.trim(),
+              coordinates: resolvedCoordinates,
               guestPreview: null,
             });
             return;
@@ -335,7 +366,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
             ? baseZone.code.trim().toUpperCase()
             : '';
 
-        if (!resolvedZoneCode) {
+        if (!resolvedZoneCode && requireZoning) {
           const message =
             'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.';
           setResolvedParcel(null);
@@ -377,25 +408,27 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
             ? payload.allotmentArea.trim()
             : (fallbackSuggestion?.suburb ?? '').trim();
 
-        const guestPreview: PublicParcelGuestPreview = {
-          sg26: candidate,
-          zoningCode: resolvedZoneCode,
-          zoningName: typeof baseZone?.name === 'string' ? baseZone.name : resolvedZoneCode,
-          erfNumber: typeof payload.erfNumber === 'number' ? payload.erfNumber : undefined,
-          allotmentArea: resolvedSuburb || undefined,
-          erfAreaSqm: resolvedArea ?? undefined,
-          primaryUses: Array.isArray(payload.primaryUses)
-            ? (payload.primaryUses as DmsUseEntry[])
-            : [],
-          additionalUses: Array.isArray(payload.additionalUses)
-            ? (payload.additionalUses as DmsUseEntry[])
-            : [],
-          requiresAuthForFullMatrix: payload.requiresAuthForFullMatrix !== false,
-          signUpCtaMessage:
-            typeof payload.signUpCtaMessage === 'string' ? payload.signUpCtaMessage : undefined,
-          statutoryNotice:
-            typeof payload.statutoryNotice === 'string' ? payload.statutoryNotice : undefined,
-        };
+        const guestPreview: PublicParcelGuestPreview | null = resolvedZoneCode
+          ? {
+              sg26: candidate,
+              zoningCode: resolvedZoneCode,
+              zoningName: typeof baseZone?.name === 'string' ? baseZone.name : resolvedZoneCode,
+              erfNumber: typeof payload.erfNumber === 'number' ? payload.erfNumber : undefined,
+              allotmentArea: resolvedSuburb || undefined,
+              erfAreaSqm: resolvedArea ?? undefined,
+              primaryUses: Array.isArray(payload.primaryUses)
+                ? (payload.primaryUses as DmsUseEntry[])
+                : [],
+              additionalUses: Array.isArray(payload.additionalUses)
+                ? (payload.additionalUses as DmsUseEntry[])
+                : [],
+              requiresAuthForFullMatrix: payload.requiresAuthForFullMatrix !== false,
+              signUpCtaMessage:
+                typeof payload.signUpCtaMessage === 'string' ? payload.signUpCtaMessage : undefined,
+              statutoryNotice:
+                typeof payload.statutoryNotice === 'string' ? payload.statutoryNotice : undefined,
+            }
+          : null;
 
         commitResolvedParcel({
           sg26Code: candidate,
@@ -404,22 +437,27 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
           zoning: resolvedZoneCode,
           extentM2: resolvedArea,
           address: fallbackSuggestion?.address?.trim() ?? '',
+          coordinates: resolvedCoordinates,
           guestPreview,
         });
       } catch {
         if (requestCounterRef.current !== requestId) return;
-        if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+        if (
+          fallbackSuggestion &&
+          (!requireZoning || (fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()))
+        ) {
           commitResolvedParcel({
             sg26Code: candidate,
             erfNumber: fallbackSuggestion.erfNumber.trim(),
             suburb: fallbackSuggestion.suburb.trim(),
-            zoning: fallbackSuggestion.zoning.trim(),
+            zoning: (fallbackSuggestion.zoning ?? '').trim(),
             extentM2:
               typeof fallbackSuggestion.extentM2 === 'number' &&
               Number.isFinite(fallbackSuggestion.extentM2)
                 ? fallbackSuggestion.extentM2
                 : null,
             address: fallbackSuggestion.address.trim(),
+            coordinates: extractValidatedCoordinates(fallbackSuggestion.coordinates),
             guestPreview: null,
           });
           return;
@@ -434,7 +472,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         }
       }
     },
-    [sg26Input, publicParcel, onMissingZoning, commitResolvedParcel]
+    [sg26Input, requireZoning, publicParcel, onLookupStart, onMissingZoning, commitResolvedParcel]
   );
 
   const {
@@ -447,26 +485,32 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
     erfInput,
     suburbInput,
     messages: PUBLIC_PARCEL_ERF_MESSAGES,
+    useResolvedApiUrl,
     onLookupStart: () => {
       requestCounterRef.current += 1;
       setLookupError(null);
       setLookupMissingZoning(false);
+      onLookupStart?.();
     },
     onLookupFailure: () => {
       const fallbackSuggestion = pendingFallbackSuggestionRef.current;
       pendingFallbackSuggestionRef.current = null;
-      if (fallbackSuggestion && fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()) {
+      if (
+        fallbackSuggestion &&
+        (!requireZoning || (fallbackSuggestion.zoning && fallbackSuggestion.zoning.trim()))
+      ) {
         commitResolvedParcel({
           sg26Code: fallbackSuggestion.sg26Code?.trim().toUpperCase() || null,
           erfNumber: fallbackSuggestion.erfNumber.trim() || erfInput.trim(),
           suburb: fallbackSuggestion.suburb.trim() || suburbInput.trim(),
-          zoning: fallbackSuggestion.zoning.trim(),
+          zoning: (fallbackSuggestion.zoning ?? '').trim(),
           extentM2:
             typeof fallbackSuggestion.extentM2 === 'number' &&
             Number.isFinite(fallbackSuggestion.extentM2)
               ? fallbackSuggestion.extentM2
               : null,
           address: fallbackSuggestion.address.trim(),
+          coordinates: extractValidatedCoordinates(fallbackSuggestion.coordinates),
           guestPreview: null,
         });
         return true;
@@ -493,8 +537,11 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
             ? fallbackSuggestion.extentM2
             : null;
       const nextAddress = parcel.address || (fallbackSuggestion?.address?.trim() ?? '');
+      const nextCoordinates =
+        extractValidatedCoordinates(payload?.coordinates) ??
+        extractValidatedCoordinates(fallbackSuggestion?.coordinates);
 
-      if (!nextZoning) {
+      if (!nextZoning && requireZoning) {
         const message =
           'Parcel record did not include a verified zoning code. CapeWise will not assume SR1.';
         setErfInput(nextErf);
@@ -530,6 +577,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
           zoning: nextZoning,
           extentM2: nextExtent ?? undefined,
           address: nextAddress,
+          coordinates: nextCoordinates,
         });
         return;
       }
@@ -541,6 +589,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         zoning: nextZoning,
         extentM2: nextExtent,
         address: nextAddress,
+        coordinates: nextCoordinates,
         guestPreview: null,
       });
     },
@@ -566,12 +615,20 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
     [erfInput, suburbInput, runCommercialErfLookup]
   );
 
+  useEffect(() => {
+    if (!autoLookupInitialErf || didAutoLookupRef.current) return;
+    if (!initialErf.trim()) return;
+    didAutoLookupRef.current = true;
+    void handleErfLookup(initialErf, initialSuburb);
+  }, [autoLookupInitialErf, initialErf, initialSuburb, handleErfLookup]);
+
   const handleSelectAddressMatch = useCallback(
     (match: CoctAddressSuggestion) => {
       const nextErf = (match.erfNumber ?? '').trim();
       const nextSuburb = (match.suburb ?? '').trim();
       const nextSg26 = (match.sg26Code ?? '').trim().toUpperCase();
       const nextZoning = (match.zoning ?? '').trim();
+      const nextCoordinates = extractValidatedCoordinates(match.coordinates);
 
       setErfInput(nextErf);
       setSuburbInput(nextSuburb);
@@ -589,7 +646,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         return;
       }
 
-      if (nextZoning) {
+      if (nextZoning || !requireZoning) {
         commitResolvedParcel({
           sg26Code: nextSg26 || null,
           erfNumber: nextErf,
@@ -600,6 +657,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
               ? match.extentM2
               : null,
           address: (match.address ?? '').trim(),
+          coordinates: nextCoordinates,
           guestPreview: null,
         });
         return;
@@ -630,6 +688,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
     [
       enableSg26Lookup,
       enableErfLookup,
+      requireZoning,
       handleSg26Lookup,
       handleErfLookup,
       commitResolvedParcel,
@@ -831,6 +890,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         <div
           role="region"
           aria-label="Suburb disambiguation"
+          data-testid="ambiguous-suburbs-panel"
           className="rounded-lg border border-state-warning/40 bg-state-warning/10 p-3.5 space-y-2.5"
         >
           <p className="text-xs font-semibold text-state-warning flex items-center gap-2">
@@ -896,6 +956,7 @@ export const PublicParcelLookupCard: React.FC<PublicParcelLookupCardProps> = ({
         <div
           role="status"
           aria-live="polite"
+          data-testid="resolved-parcel-banner"
           className="rounded-lg border border-primary-500/30 bg-muted/70 p-4 space-y-3 text-xs"
         >
           <div className="flex flex-wrap items-start justify-between gap-2">

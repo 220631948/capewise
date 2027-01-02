@@ -15,6 +15,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter, useLocation } from 'react-router';
 import { JSDOM } from 'jsdom';
 import { GridCapacityScreenerPage } from '@/pages/GridCapacityScreenerPage';
+import {
+  PUBLIC_PARCEL_STORAGE_KEY,
+  PublicParcelProvider,
+  usePublicParcel,
+  type PublicParcelState,
+} from '@/contexts/PublicParcelContext';
 import { GridCapacityPublicPreviewCard } from '@/components/infrastructure/GridCapacityPublicPreviewCard';
 import { GridCapacitySection } from '@/components/infrastructure/GridCapacitySection';
 import {
@@ -251,6 +257,122 @@ describe('GridCapacityScreenerPage SSR & JSDOM guest flow', () => {
       );
       assert.ok(dossierBtn, 'R450 Feasibility Dossier CTA button must render');
       assert.equal(dossierBtn.disabled, false, 'CTA button must be enabled once Erf is entered');
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      Object.assign(globalThis, prevGlobals);
+      dom.window.close();
+    }
+  });
+
+  it('jsdom: hydrates from PublicParcelContext, syncs submit to context, and clears via Clear parcel', async () => {
+    const dom = new JSDOM('<!doctype html><html><body><div id="app"></div></body></html>', {
+      url: 'http://localhost/grid-capacity',
+    });
+
+    const prevGlobals = {
+      window: globalThis.window,
+      document: globalThis.document,
+      EventTarget: globalThis.EventTarget,
+      CustomEvent: globalThis.CustomEvent,
+      NodeFilter: globalThis.NodeFilter,
+      DocumentFragment: globalThis.DocumentFragment,
+      SVGElement: globalThis.SVGElement,
+      getComputedStyle: globalThis.getComputedStyle,
+      MutationObserver: globalThis.MutationObserver,
+      ResizeObserver: globalThis.ResizeObserver,
+      FormData: globalThis.FormData,
+      requestAnimationFrame: globalThis.requestAnimationFrame,
+      cancelAnimationFrame: globalThis.cancelAnimationFrame,
+      IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
+    };
+
+    Object.assign(globalThis, {
+      window: dom.window,
+      document: dom.window.document,
+      EventTarget: dom.window.EventTarget,
+      CustomEvent: dom.window.CustomEvent,
+      NodeFilter: dom.window.NodeFilter,
+      DocumentFragment: dom.window.DocumentFragment,
+      SVGElement: dom.window.SVGElement,
+      getComputedStyle: dom.window.getComputedStyle,
+      MutationObserver: dom.window.MutationObserver,
+      FormData: dom.window.FormData,
+      ResizeObserver: class ResizeObserver {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+      requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0),
+      cancelAnimationFrame: (id: number) => clearTimeout(id),
+      IS_REACT_ACT_ENVIRONMENT: true,
+    });
+
+    const mockFetch = (async () =>
+      new Response(JSON.stringify({ data: SAMPLE_PREVIEW }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as unknown as typeof fetch;
+
+    dom.window.sessionStorage.setItem(
+      PUBLIC_PARCEL_STORAGE_KEY,
+      JSON.stringify({ erf: '20488', suburb: 'MAITLAND' }),
+    );
+
+    let latestParcel: Partial<PublicParcelState> = {};
+    const ParcelProbe: React.FC = () => {
+      const ctx = usePublicParcel();
+      latestParcel = ctx.parcel;
+      return null;
+    };
+
+    const { createRoot } = await import('react-dom/client');
+    const container = dom.window.document.getElementById('app')!;
+    const root = createRoot(container);
+
+    try {
+      await act(async () => {
+        root.render(
+          React.createElement(
+            MemoryRouter,
+            { initialEntries: ['/grid-capacity'] },
+            React.createElement(
+              PublicParcelProvider,
+              null,
+              React.createElement(ParcelProbe),
+              React.createElement(GridCapacityScreenerPage, {
+                clientDeps: { fetchImpl: mockFetch },
+              }),
+            ),
+          ),
+        );
+      });
+
+      const erfEl = container.querySelector('#grid-erf-input') as HTMLInputElement;
+      assert.equal(erfEl.value, '20488', 'Expected initial erf hydrated from PublicParcelContext');
+
+      const form = container.querySelector('form') as HTMLFormElement;
+      await act(async () => {
+        form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      assert.equal(latestParcel.erf, '20488');
+      assert.equal(latestParcel.suburb, 'MAITLAND');
+      assert.equal(latestParcel.sg26, SAMPLE_PREVIEW.parcelSg26);
+
+      const clearBtn = Array.from(
+        container.querySelectorAll('button') as NodeListOf<HTMLButtonElement>,
+      ).find((b) => b.textContent?.trim() === 'Clear parcel');
+      assert.ok(clearBtn, 'Expected Clear parcel button');
+
+      await act(async () => {
+        clearBtn.click();
+      });
+
+      assert.equal(latestParcel.erf, null, 'Expected Clear parcel to clear PublicParcelContext');
+      assert.equal(erfEl.value, '');
     } finally {
       await act(async () => {
         root.unmount();

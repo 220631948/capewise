@@ -40,6 +40,10 @@
  *   Output: Persistent session parcel state and context-aware cross-tool links
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Extended createPublicParcelLinkBuilders with canonical link
+ *     builders for /water-resilience, /semigration-screener,
+ *     /inclusionary-housing, /micro-developer, /liquor-screener, and
+ *     /grid-capacity.
  *   - 2026-12-30: Created to unify guest parcel session persistence and
  *     cross-route handoffs across /second-dwelling, /str-screener, /rates,
  *     and /app/map.
@@ -67,6 +71,30 @@ import {
   buildSecondDwellingPath,
   type SecondDwellingQueryInput,
 } from '@/utils/secondDwellingScreenerUrl';
+import {
+  buildWaterResiliencePath,
+  type WaterResilienceQueryInput,
+} from '@/utils/waterResilienceUrl';
+import {
+  buildSemigrationScreenerPath,
+  type SemigrationScreenerQueryInput,
+} from '@/utils/semigrationScreenerUrl';
+import {
+  buildInclusionaryScreenerPath,
+  type InclusionaryScreenerQueryInput,
+} from '@/utils/inclusionaryScreenerUrl';
+import {
+  buildMicroDeveloperPath,
+  type MicroDeveloperQueryInput,
+} from '@/utils/microDeveloperScreenerUrl';
+import {
+  buildLiquorScreenerPath,
+  type LiquorScreenerUrlParams,
+} from '@/utils/liquorScreenerUrl';
+import {
+  buildGridCapacityScreenerPath,
+  type GridCapacityScreenerQueryInput,
+} from '@/utils/gridCapacityScreenerUrl';
 
 export const PUBLIC_PARCEL_STORAGE_KEY = 'capewise:public-parcel-context:v1';
 
@@ -101,6 +129,12 @@ export interface PublicParcelContextValue {
   buildRatesLink: (overrides?: Partial<RatesCalculatorQueryInput>) => string;
   buildStrScreenerLink: (overrides?: Partial<StrScreenerQueryInput>) => string;
   buildSecondDwellingLink: (overrides?: Partial<SecondDwellingQueryInput>) => string;
+  buildWaterResilienceLink: (overrides?: Partial<WaterResilienceQueryInput>) => string;
+  buildSemigrationScreenerLink: (overrides?: Partial<SemigrationScreenerQueryInput>) => string;
+  buildInclusionaryScreenerLink: (overrides?: Partial<InclusionaryScreenerQueryInput>) => string;
+  buildMicroDeveloperLink: (overrides?: Partial<MicroDeveloperQueryInput>) => string;
+  buildLiquorScreenerLink: (overrides?: Partial<LiquorScreenerUrlParams>) => string;
+  buildGridCapacityScreenerLink: (overrides?: Partial<GridCapacityScreenerQueryInput>) => string;
   buildMapLink: (overrides?: PublicParcelMapLinkInput) => string;
 }
 
@@ -342,6 +376,101 @@ export function createPublicParcelLinkBuilders(parcel: PublicParcelState) {
     });
   };
 
+  const buildWaterResilienceLink = (
+    overrides: Partial<WaterResilienceQueryInput> = {}
+  ): string => {
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    return buildWaterResiliencePath({
+      suburb,
+      kl: overrides.kl,
+      water: overrides.water,
+      capex: overrides.capex,
+      meter: overrides.meter,
+      erf,
+      scope: overrides.scope,
+    });
+  };
+
+  const buildSemigrationScreenerLink = (
+    overrides: Partial<SemigrationScreenerQueryInput> = {}
+  ): string => {
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    return buildSemigrationScreenerPath({ erf, suburb });
+  };
+
+  const buildInclusionaryScreenerLink = (
+    overrides: Partial<InclusionaryScreenerQueryInput> = {}
+  ): string => {
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    const zone = overrides.zone !== undefined ? overrides.zone : parcel.zoning;
+    const area = overrides.area !== undefined ? overrides.area : parcel.extentM2;
+    return buildInclusionaryScreenerPath({
+      erf,
+      suburb,
+      zone,
+      area,
+      setAside: overrides.setAside,
+      bonus: overrides.bonus,
+      parking: overrides.parking,
+      corridor: overrides.corridor,
+    });
+  };
+
+  const buildMicroDeveloperLink = (
+    overrides: Partial<MicroDeveloperQueryInput> = {}
+  ): string => {
+    const zone = overrides.zone !== undefined ? overrides.zone : parcel.zoning;
+    const area = overrides.area !== undefined ? overrides.area : parcel.extentM2;
+    const sg26 = overrides.sg26 !== undefined ? overrides.sg26 : parcel.sg26;
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    return buildMicroDeveloperPath({
+      zone,
+      area,
+      gfa: overrides.gfa,
+      parking: overrides.parking,
+      unitSize: overrides.unitSize,
+      sg26,
+      erf,
+      suburb,
+    });
+  };
+
+  const buildLiquorScreenerLink = (
+    overrides: Partial<LiquorScreenerUrlParams> = {}
+  ): string => {
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    const zone = overrides.zone !== undefined ? overrides.zone : parcel.zoning;
+    return buildLiquorScreenerPath({
+      erf,
+      suburb,
+      zone,
+      licence: overrides.licence,
+      subtype: overrides.subtype,
+      close: overrides.close,
+      sunday: overrides.sunday,
+    });
+  };
+
+  const buildGridCapacityScreenerLink = (
+    overrides: Partial<GridCapacityScreenerQueryInput> = {}
+  ): string => {
+    const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
+    const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
+    const sg26 = overrides.sg26 !== undefined ? overrides.sg26 : parcel.sg26;
+    return buildGridCapacityScreenerPath({
+      lng: overrides.lng,
+      lat: overrides.lat,
+      erf,
+      suburb,
+      sg26,
+    });
+  };
+
   const buildMapLink = (overrides: PublicParcelMapLinkInput = {}): string => {
     const erf = overrides.erf !== undefined ? overrides.erf : parcel.erf;
     const suburb = overrides.suburb !== undefined ? overrides.suburb : parcel.suburb;
@@ -357,6 +486,12 @@ export function createPublicParcelLinkBuilders(parcel: PublicParcelState) {
     buildRatesLink,
     buildStrScreenerLink,
     buildSecondDwellingLink,
+    buildWaterResilienceLink,
+    buildSemigrationScreenerLink,
+    buildInclusionaryScreenerLink,
+    buildMicroDeveloperLink,
+    buildLiquorScreenerLink,
+    buildGridCapacityScreenerLink,
     buildMapLink,
   };
 }

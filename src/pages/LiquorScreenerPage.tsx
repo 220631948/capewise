@@ -56,6 +56,8 @@
  *           15-Pack upsell
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Connected PublicParcelContext hydration via resolveInitialPublicParcel,
+ *     address/erf lookup sync, and Clear parcel action.
  *   - 2026-12-31: Initial creation for public /liquor-screener funnel and
  *     standalone R550 WCLA SKU.
  *
@@ -91,9 +93,14 @@ import {
   Shield,
   ShieldAlert,
   Wine,
+  X,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { useToast } from '@/components/ui/useToast';
 import {
   defaultVenueSubtypeForLicence,
@@ -281,12 +288,25 @@ export const LiquorScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const publicParcel = useOptionalPublicParcel();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? '';
-  const initialZone = parseLiquorZone(searchParams.get('zone')) ?? 'GB1';
+  const urlErf = searchParams.get('erf')?.trim() ?? '';
+  const urlSuburb = searchParams.get('suburb')?.trim() ?? '';
+  const urlZone = parseLiquorZone(searchParams.get('zone'));
+  const resolvedInitial = resolveInitialPublicParcel(
+    {
+      erf: urlErf || null,
+      suburb: urlSuburb || null,
+      zoning: urlZone ?? null,
+    },
+    publicParcel?.parcel,
+  );
+
+  const initialErf = resolvedInitial.parcel.erf ?? '';
+  const initialSuburb = resolvedInitial.parcel.suburb ?? '';
+  const initialZone = urlZone ?? parseLiquorZone(resolvedInitial.parcel.zoning) ?? 'GB1';
   const initialLicence = parseLiquorLicenceType(searchParams.get('licence')) ?? 'on_consumption';
   const initialSubtype =
     parseLiquorVenueSubtype(searchParams.get('subtype')) ??
@@ -320,7 +340,20 @@ export const LiquorScreenerPage: React.FC = () => {
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
 
   const initialAutoLookupRef = useRef<boolean>(false);
+  const syncedInitialUrlRef = useRef<boolean>(false);
   const teaserAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (syncedInitialUrlRef.current || !publicParcel) return;
+    syncedInitialUrlRef.current = true;
+    if (urlErf || urlSuburb || urlZone) {
+      publicParcel.replaceParcel({
+        erf: urlErf,
+        suburb: urlSuburb,
+        zoning: urlZone ?? null,
+      });
+    }
+  }, [publicParcel, urlErf, urlSuburb, urlZone]);
 
   const liquorTier = DOSSIER_TIERS.TIER_3_LIQUOR_SITING;
   const sprintPack = CREDIT_PACK_CATALOG.pack_15;
@@ -497,6 +530,13 @@ export const LiquorScreenerPage: React.FC = () => {
         if (parcel.zoning) {
           setZoneCode(parseLiquorZone(parcel.zoning) || parcel.zoning);
         }
+        publicParcel?.setParcel({
+          erf: parcel.erfNumber,
+          suburb: parcel.suburb,
+          sg26: typeof result.payload.sg26Code === 'string' ? result.payload.sg26Code : null,
+          zoning: parcel.zoning || null,
+          extentM2: typeof parcel.extentM2 === 'number' ? parcel.extentM2 : null,
+        });
 
         if (coords) {
           void fetchSensitiveSiteTeaser(coords);
@@ -508,8 +548,22 @@ export const LiquorScreenerPage: React.FC = () => {
         setLookupLoading(false);
       }
     },
-    [erfInput, suburbInput, zoneCode, fetchSensitiveSiteTeaser],
+    [erfInput, suburbInput, zoneCode, fetchSensitiveSiteTeaser, publicParcel],
   );
+
+  const handleClearParcel = useCallback(() => {
+    teaserAbortRef.current?.abort();
+    setErfInput('');
+    setSuburbInput('');
+    setActiveErfNumber('');
+    setActiveSuburb('');
+    setResolvedParcel(null);
+    setLookupError(null);
+    setAmbiguousSuburbs([]);
+    setTeaserResult(null);
+    setTeaserError(null);
+    publicParcel?.clearParcel();
+  }, [publicParcel]);
 
   // Auto-run lookup if URL arrived with ?erf=... (e.g. handoff from /hospitality-screener)
   useEffect(() => {
@@ -600,18 +654,30 @@ export const LiquorScreenerPage: React.FC = () => {
               aria-labelledby="liquor-erf-heading"
               className="rounded-2xl border border-border-default bg-elevated p-5 space-y-4"
             >
-              <div className="space-y-1">
-                <h2
-                  id="liquor-erf-heading"
-                  className="text-base font-bold text-fg-primary flex items-center gap-2"
-                >
-                  <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                  1. Locate Prospective Lease Site
-                </h2>
-                <p className="text-xs text-fg-secondary">
-                  Search by Cape Town street address or erf number to auto-fill DMS zoning and run
-                  the live 500m WCLA Section 34(1)(e) sensitive-site check.
-                </p>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <h2
+                    id="liquor-erf-heading"
+                    className="text-base font-bold text-fg-primary flex items-center gap-2"
+                  >
+                    <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+                    1. Locate Prospective Lease Site
+                  </h2>
+                  <p className="text-xs text-fg-secondary">
+                    Search by Cape Town street address or erf number to auto-fill DMS zoning and run
+                    the live 500m WCLA Section 34(1)(e) sensitive-site check.
+                  </p>
+                </div>
+                {(resolvedParcel || activeErfNumber || publicParcel?.hasActiveParcel) && (
+                  <button
+                    type="button"
+                    onClick={handleClearParcel}
+                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3 py-1.5 text-xs font-semibold text-fg-secondary hover:text-fg-primary hover:border-border-hover transition-colors cursor-pointer shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                  >
+                    <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    Clear parcel
+                  </button>
+                )}
               </div>
 
               <CoctAddressAutocompleteInput
@@ -621,6 +687,18 @@ export const LiquorScreenerPage: React.FC = () => {
                 onSelectMatch={(match) => {
                   setErfInput(match.erfNumber);
                   setSuburbInput(match.suburb);
+                  setActiveErfNumber(match.erfNumber);
+                  setActiveSuburb(match.suburb);
+                  if (match.zoning) {
+                    setZoneCode(parseLiquorZone(match.zoning) || match.zoning);
+                  }
+                  publicParcel?.setParcel({
+                    erf: match.erfNumber,
+                    suburb: match.suburb,
+                    sg26: match.sg26Code ?? null,
+                    zoning: match.zoning ?? null,
+                    extentM2: typeof match.extentM2 === 'number' ? match.extentM2 : null,
+                  });
                   void handleErfLookup(match.erfNumber, match.suburb);
                 }}
               />

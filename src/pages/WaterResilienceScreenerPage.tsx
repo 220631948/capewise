@@ -52,6 +52,8 @@
  *           plus prefilled lazy dossier checkout modal
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Adopted shared PublicParcelLookupCard (requireZoning={false})
+ *     and PublicParcelContext with resolveInitialPublicParcel hydration.
  *   - 2026-12-31: Created standalone /water-resilience public screener page.
  *
  * AI AGENT NOTES:
@@ -66,11 +68,9 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  AlertCircle,
   AlertTriangle,
   ArrowRight,
   Calculator,
-  CheckCircle2,
   ClipboardCheck,
   Droplets,
   FileCheck2,
@@ -78,18 +78,19 @@ import {
   Layers,
   Link2,
   Link as LinkIcon,
-  Loader2,
-  MapPin,
-  Search,
   Shield,
   ShieldAlert,
   Waves,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import {
-  useCommercialErfLookup,
-  type CommercialErfLookupMessages,
-} from '@/hooks/useCommercialErfLookup';
+  PublicParcelLookupCard,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/components/ui/useToast';
 import {
@@ -171,22 +172,6 @@ const WATER_SOURCE_OPTIONS: ReadonlyArray<{
   },
 ];
 
-const WATER_ERF_LOOKUP_MESSAGES: CommercialErfLookupMessages = {
-  missingErf: 'Enter an Erf number to look up your City of Cape Town parcel and suburb.',
-  fetchUnavailable:
-    'Live parcel lookup is unavailable in this environment. Enter your suburb or town manually below.',
-  ambiguousFallback:
-    'Multiple suburbs match this Erf number. Select a suburb below or enter your suburb manually.',
-  notFound: (erfQuery, suburbQuery) =>
-    suburbQuery
-      ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can continue screening manually below.`
-      : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or continue screening manually below.`,
-  serviceUnavailable:
-    'City of Cape Town cadastre lookup is temporarily unavailable. You can still enter your suburb and run the water resilience screen below.',
-  networkError:
-    'Unable to reach City of Cape Town cadastre lookup. You can still enter your suburb and run the water resilience screen below.',
-};
-
 function getCocStatusBadgeClasses(status: string): string {
   switch (status) {
     case 'REQUIRED':
@@ -222,11 +207,27 @@ export const WaterResilienceScreenerPage: React.FC = () => {
 
   const auth = useOptionalAuth();
   const user = auth?.user ?? null;
+  const publicParcel = useOptionalPublicParcel();
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? 'Claremont';
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
+  const urlSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlErf = searchParams.get('erf')?.trim() || undefined;
+
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf ?? null,
+        suburb: urlSuburb ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialSuburb = initialResolved.parcel.suburb ?? 'Claremont';
+  const initialErf = initialResolved.parcel.erf ?? '';
   const initialKl = parseWaterResilienceKl(searchParams.get('kl')) ?? DEFAULT_MONTHLY_KL;
   const initialWater =
     parseWaterResilienceWaterSource(searchParams.get('water')) ?? DEFAULT_WATER_SUPPLY_TYPE;
@@ -238,10 +239,21 @@ export const WaterResilienceScreenerPage: React.FC = () => {
     (detectProvincialWesternCapeMunicipality(initialSuburb) ? 'provincial' : 'coct');
 
   const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
-  const [erfInput, setErfInput] = useState<string>(initialErf);
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
+  const [lookupInitialSuburb, setLookupInitialSuburb] = useState<string>(
+    initialResolved.parcel.suburb ?? ''
+  );
   const [scope, setScope] = useState<WaterResilienceScope>(initialScope);
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    }
+  }, [publicParcel, initialResolved]);
   const [rawMonthlyKl, setRawMonthlyKl] = useState<string>(String(initialKl));
   const [waterSource, setWaterSource] = useState<SellerWaterSupplyType>(initialWater);
   const [rawCapex, setRawCapex] = useState<string>(
@@ -336,21 +348,13 @@ export const WaterResilienceScreenerPage: React.FC = () => {
     };
   }, [isKlValid, isCapexValid, syncUrlParams]);
 
-  const {
-    isLookingUpErf,
-    erfLookupError,
-    ambiguousSuburbs,
-    resolvedParcel,
-    handleErfLookup,
-  } = useCommercialErfLookup({
-    erfInput,
-    suburbInput,
-    messages: WATER_ERF_LOOKUP_MESSAGES,
-    onResolved: (parcel) => {
+  const handleParcelResolved = useCallback(
+    (parcel: ResolvedPublicParcel) => {
       setActiveErfNumber(parcel.erfNumber);
       setActiveSuburb(parcel.suburb);
       if (parcel.suburb) {
         setSuburbInput(parcel.suburb);
+        setLookupInitialSuburb(parcel.suburb);
         const nextScope: WaterResilienceScope = detectProvincialWesternCapeMunicipality(
           parcel.suburb
         )
@@ -371,7 +375,17 @@ export const WaterResilienceScreenerPage: React.FC = () => {
         variant: 'default',
       });
     },
-  });
+    [syncUrlParams, toast]
+  );
+
+  const handleParcelCleared = useCallback(() => {
+    setActiveErfNumber('');
+    setActiveSuburb('Claremont');
+    setSuburbInput('Claremont');
+    setLookupInitialSuburb('');
+    setScope('coct');
+    syncUrlParams({ erf: '', suburb: 'Claremont', scope: 'coct' });
+  }, [syncUrlParams]);
 
   const handleSuburbChange = (value: string) => {
     setSuburbInput(value);
@@ -483,93 +497,42 @@ export const WaterResilienceScreenerPage: React.FC = () => {
           </p>
         </header>
 
-        {/* Optional Live Erf Lookup */}
+        {/* Shared Public Parcel Lookup Card (street address + Erf + clear parcel) */}
+        <PublicParcelLookupCard
+          idPrefix="water"
+          heading="Optional: Look Up Your Cape Town Property"
+          description="Search by Cape Town street address or Erf number to prefill your suburb and parcel details across tools, or enter any Cape Town suburb or Western Cape town manually below."
+          variant="default"
+          requireZoning={false}
+          erfSubmitLabel="Look Up Erf"
+          initialErf={activeErfNumber}
+          initialSuburb={lookupInitialSuburb}
+          hasActiveParcel={Boolean(activeErfNumber || publicParcel?.hasActiveParcel)}
+          onParcelResolved={handleParcelResolved}
+          onParcelCleared={handleParcelCleared}
+        />
+
+        {/* Suburb / Municipality Manual Override & Quick Presets */}
         <section
-          aria-labelledby="water-erf-lookup-heading"
-          className="rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
+          aria-label="Suburb or municipality presets"
+          className="rounded-2xl border border-border-default bg-elevated p-5 space-y-3"
         >
-          <div className="space-y-1">
-            <h2
-              id="water-erf-lookup-heading"
-              className="text-base font-bold text-fg-primary flex items-center gap-2"
+          <div className="space-y-1.5">
+            <label
+              htmlFor="water-manual-suburb-input"
+              className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
             >
-              <MapPin
-                className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0"
-                aria-hidden="true"
-              />
-              Optional: Look Up Your Property by Erf Number
-            </h2>
-            <p className="text-xs text-fg-secondary">
-              Prefill your suburb and parcel details from the City of Cape Town cadastre for
-              dossier checkout, or enter any Cape Town suburb or Western Cape town manually below.
-            </p>
+              Suburb or Western Cape Municipality (Manual Screening)
+            </label>
+            <input
+              id="water-manual-suburb-input"
+              type="text"
+              value={suburbInput}
+              onChange={(e) => handleSuburbChange(e.target.value)}
+              placeholder="e.g. Philippi, Claremont, or Stellenbosch"
+              className="w-full min-h-[44px] rounded-lg border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            />
           </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleErfLookup();
-            }}
-            className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end"
-          >
-            <div className="space-y-1.5">
-              <label
-                htmlFor="water-erf-input"
-                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-              >
-                Erf Number
-              </label>
-              <input
-                id="water-erf-input"
-                type="text"
-                inputMode="numeric"
-                value={erfInput}
-                onChange={(e) => {
-                  setErfInput(e.target.value);
-                  setActiveErfNumber(e.target.value.trim());
-                }}
-                placeholder="e.g. 4512"
-                className="w-full min-h-[42px] rounded-lg border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="water-suburb-input"
-                className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-              >
-                Suburb or Municipality
-              </label>
-              <input
-                id="water-suburb-input"
-                type="text"
-                value={suburbInput}
-                onChange={(e) => handleSuburbChange(e.target.value)}
-                placeholder="e.g. Philippi, Claremont, or Stellenbosch"
-                className="w-full min-h-[42px] rounded-lg border border-border-control bg-canvas px-3 py-2 text-sm text-fg-primary placeholder:text-fg-placeholder focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled={isLookingUpErf}
-              className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-lg bg-primary-fill px-4 py-2 text-sm font-semibold text-fg-on-primary hover:opacity-95 disabled:opacity-60 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-            >
-              {isLookingUpErf ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  Looking up...
-                </>
-              ) : (
-                <>
-                  <Search className="w-4 h-4" aria-hidden="true" />
-                  Look Up Erf
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Suburb Quick Presets */}
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-xs font-medium text-fg-secondary">Quick presets:</span>
             {SUBURB_PRESETS.map((preset) => (
@@ -582,68 +545,12 @@ export const WaterResilienceScreenerPage: React.FC = () => {
                   setScope(preset.scope);
                   syncUrlParams({ suburb: preset.suburb, scope: preset.scope });
                 }}
-                className="inline-flex min-h-[32px] items-center rounded-full border border-border-control bg-canvas px-3 py-1 text-xs font-medium text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                className="inline-flex min-h-[44px] items-center rounded-full border border-border-control bg-canvas px-3 py-1 text-xs font-medium text-fg-secondary hover:text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
               >
                 {preset.label}
               </button>
             ))}
           </div>
-
-          {/* 409 Suburb Disambiguation */}
-          {ambiguousSuburbs.length > 0 && (
-            <div
-              role="region"
-              aria-label="Suburb disambiguation"
-              className="rounded-xl border border-state-warning/40 bg-state-warning-bg p-4 space-y-2.5"
-            >
-              <p className="text-xs font-semibold text-state-warning flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-                Multiple suburbs match Erf {erfInput.trim()}. Choose the correct suburb:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {ambiguousSuburbs.map((candidate) => (
-                  <button
-                    key={candidate}
-                    type="button"
-                    onClick={() => {
-                      setSuburbInput(candidate);
-                      setActiveSuburb(candidate);
-                      void handleErfLookup(erfInput, candidate);
-                    }}
-                    className="inline-flex min-h-[36px] items-center rounded-lg border border-state-warning/40 bg-elevated px-3 py-1.5 text-xs font-semibold text-fg-primary hover:bg-muted transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  >
-                    {candidate}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* 404 / 503 / Network Lookup Error */}
-          {erfLookupError && (
-            <div
-              role="alert"
-              className="rounded-xl border border-state-error/30 bg-state-error-bg p-3.5 text-xs text-state-error flex items-start gap-2.5"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <span className="min-w-0 whitespace-normal break-words">{erfLookupError}</span>
-            </div>
-          )}
-
-          {/* 200 Resolved Parcel Badge */}
-          {resolvedParcel && (
-            <div className="rounded-xl border border-state-success/30 bg-state-success-bg p-3.5 text-xs text-state-success flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="font-semibold min-w-0 whitespace-normal break-words">
-                  Resolved: Erf {resolvedParcel.erfNumber}
-                  {resolvedParcel.suburb ? ` (${resolvedParcel.suburb})` : ''}
-                  {resolvedParcel.zoning ? ` · Zoning ${resolvedParcel.zoning}` : ''}
-                  {resolvedParcel.extentM2 ? ` · ${resolvedParcel.extentM2.toLocaleString('en-ZA')} m²` : ''}
-                </span>
-              </div>
-            </div>
-          )}
         </section>
 
         {/* Screening Controls & Live Results Grid */}

@@ -51,6 +51,8 @@
  *           and lazy-loaded Tier 2 Feasibility Dossier checkout handoff
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Adopted shared PublicParcelLookupCard and PublicParcelContext
+ *     with resolveInitialPublicParcel hydration and validated coordinates passthrough.
  *   - 2026-12-31: Initial creation for public /inclusionary-housing screener.
  *
  * AI AGENT NOTES:
@@ -65,16 +67,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  AlertCircle,
   Building2,
-  CheckCircle2,
   Info,
   Link2,
   Link as LinkIcon,
-  MapPin,
-  Search,
   SlidersHorizontal,
-  X,
 } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
 import { useToast } from '@/components/ui/useToast';
@@ -87,7 +84,15 @@ import {
   DEFAULT_INCLUSIONARY_ASSUMPTIONS,
   type InclusionaryParkingZone,
 } from '@/services/planning/InclusionaryIncentiveService';
-import { lookupCommercialErf } from '@/services/commercial/commercialErfLookupClient';
+import {
+  PublicParcelLookupCard,
+  type MissingZoningNotice,
+  type ResolvedPublicParcel,
+} from '@/components/commercial/PublicParcelLookupCard';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import { getPopiaWarrantyNotice } from '@/components/commercial/DossierTierComparisonTable';
 import { COCT_SHRZ_BOUNDARIES, COCT_SHRZ_METADATA } from '@/data/coctShrzBoundaries';
 import {
@@ -128,11 +133,32 @@ export const InclusionaryScreenerPage: React.FC = () => {
 
   const { toast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
+  const publicParcel = useOptionalPublicParcel();
 
-  const initialErf = searchParams.get('erf')?.trim() ?? '';
-  const initialSuburb = searchParams.get('suburb')?.trim() ?? '';
-  const initialZone = parseInclusionaryZone(searchParams.get('zone')) ?? DEFAULT_MANUAL_ZONE;
-  const initialArea = parseInclusionaryArea(searchParams.get('area')) ?? DEFAULT_MANUAL_AREA_SQM;
+  const urlErf = searchParams.get('erf')?.trim() || undefined;
+  const urlSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlZone = parseInclusionaryZone(searchParams.get('zone'));
+  const urlArea = parseInclusionaryArea(searchParams.get('area'));
+
+  const initialResolutionRef = useRef<ReturnType<typeof resolveInitialPublicParcel> | null>(null);
+  if (initialResolutionRef.current === null) {
+    initialResolutionRef.current = resolveInitialPublicParcel(
+      {
+        erf: urlErf ?? null,
+        suburb: urlSuburb ?? null,
+        zoning: urlZone ?? null,
+        extentM2: urlArea ?? null,
+      },
+      publicParcel?.parcel
+    );
+  }
+  const initialResolved = initialResolutionRef.current;
+
+  const initialErf = initialResolved.parcel.erf ?? '';
+  const initialSuburb = initialResolved.parcel.suburb ?? '';
+  const initialZone =
+    parseInclusionaryZone(initialResolved.parcel.zoning) ?? DEFAULT_MANUAL_ZONE;
+  const initialArea = initialResolved.parcel.extentM2 ?? DEFAULT_MANUAL_AREA_SQM;
   const initialSetAside =
     parseInclusionarySetAside(searchParams.get('setAside')) ??
     DEFAULT_INCLUSIONARY_ASSUMPTIONS.setAsideSharePct;
@@ -145,16 +171,24 @@ export const InclusionaryScreenerPage: React.FC = () => {
   const initialCorridor =
     parseInclusionaryCorridor(searchParams.get('corridor')) ?? DEFAULT_CORRIDOR_ID;
 
-  // Guest Erf lookup state
-  const [erfInput, setErfInput] = useState<string>(initialErf);
-  const [suburbInput, setSuburbInput] = useState<string>(initialSuburb);
+  // Active parcel state (hydrated via PublicParcelLookupCard or PublicParcelContext)
   const [activeErfNumber, setActiveErfNumber] = useState<string>(initialErf);
   const [activeSuburb, setActiveSuburb] = useState<string>(initialSuburb);
   const [resolvedParcel, setResolvedParcel] = useState<ResolvedInclusionaryParcel | null>(null);
-  const [isLookingUpErf, setIsLookingUpErf] = useState<boolean>(false);
-  const [erfLookupError, setErfLookupError] = useState<string | null>(null);
-  const [ambiguousSuburbs, setAmbiguousSuburbs] = useState<string[]>([]);
-  const lookupRequestIdRef = useRef<number>(0);
+
+  const hasSyncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (hasSyncedInitialUrlRef.current || !publicParcel) return;
+    hasSyncedInitialUrlRef.current = true;
+    if (initialResolved.hasExplicitParcelIdentityInUrl) {
+      publicParcel.replaceParcel(initialResolved.parcel);
+    } else if (initialResolved.usedUrlOverride) {
+      publicParcel.setParcel({
+        zoning: initialResolved.parcel.zoning,
+        extentM2: initialResolved.parcel.extentM2,
+      });
+    }
+  }, [publicParcel, initialResolved]);
 
   // Manual modeling fallback state
   const [manualZone, setManualZone] = useState<string>(initialZone);
@@ -227,126 +261,44 @@ export const InclusionaryScreenerPage: React.FC = () => {
     setSearchParams,
   ]);
 
-  const handleErfLookup = useCallback(
-    async (overrideErf?: string, overrideSuburb?: string) => {
-      const erfQuery = (overrideErf ?? erfInput).trim();
-      const suburbQuery = (overrideSuburb ?? suburbInput).trim();
+  const handleParcelResolved = useCallback((parcel: ResolvedPublicParcel) => {
+    const nextCoords: [number, number] | null =
+      parcel.coordinates &&
+      isValidLngLat(parcel.coordinates[0], parcel.coordinates[1], NULL_ISLAND_EPSILON_1E4)
+        ? parcel.coordinates
+        : null;
 
-      if (!erfQuery) {
-        setErfLookupError('Enter an Erf number to look up City of Cape Town parcel zoning.');
-        setAmbiguousSuburbs([]);
-        return;
-      }
+    setResolvedParcel({
+      erfNumber: parcel.erfNumber,
+      suburb: parcel.suburb,
+      zoning: parcel.zoning,
+      extentM2: parcel.extentM2,
+      address: parcel.address,
+      coordinates: nextCoords,
+    });
+    setActiveErfNumber(parcel.erfNumber);
+    setActiveSuburb(parcel.suburb);
 
-      const requestId = lookupRequestIdRef.current + 1;
-      lookupRequestIdRef.current = requestId;
+    const parsedZone = parseInclusionaryZone(parcel.zoning);
+    if (parsedZone) {
+      setManualZone(parsedZone);
+    }
+    if (typeof parcel.extentM2 === 'number' && parcel.extentM2 > 0) {
+      setRawManualArea(String(Math.round(parcel.extentM2)));
+    }
+  }, []);
 
-      setIsLookingUpErf(true);
-      setErfLookupError(null);
-      setAmbiguousSuburbs([]);
-
-      try {
-        const lookupResult = await lookupCommercialErf({
-          erfNumber: erfQuery,
-          suburb: suburbQuery || undefined,
-          useResolvedApiUrl: true,
-        });
-
-        if (lookupRequestIdRef.current !== requestId) return;
-
-        if (lookupResult.kind === 'fetch_unavailable') {
-          setResolvedParcel(null);
-          setErfLookupError(
-            'Live parcel lookup is unavailable in this environment. Use the manual DMS 2015 and SHRZ corridor modeling fallback below.'
-          );
-          return;
-        }
-
-        if (lookupResult.kind === 'ambiguous') {
-          if (lookupResult.suburbs.length > 0) {
-            setAmbiguousSuburbs(lookupResult.suburbs);
-          } else {
-            setErfLookupError(
-              'Multiple suburbs match this Erf number. Enter a suburb and try again, or use manual modeling below.'
-            );
-          }
-          return;
-        }
-
-        if (lookupResult.kind === 'not_found') {
-          setResolvedParcel(null);
-          setErfLookupError(
-            suburbQuery
-              ? `No City of Cape Town parcel found for Erf ${erfQuery} in ${suburbQuery}. You can model your site manually below without fabricating parcel coordinates.`
-              : `No City of Cape Town parcel found for Erf ${erfQuery}. Check the Erf number or use the manual modeling fallback below.`
-          );
-          return;
-        }
-
-        if (lookupResult.kind === 'unavailable' || lookupResult.kind === 'network_error') {
-          setResolvedParcel(null);
-          setErfLookupError(
-            'City of Cape Town cadastre lookup is temporarily unavailable. Use the manual DMS 2015 zone, erf area, and indicative SHRZ corridor fallback below.'
-          );
-          return;
-        }
-
-        const { parcel, payload } = lookupResult;
-        let nextCoords: [number, number] | null = null;
-        if (
-          Array.isArray(payload.coordinates) &&
-          payload.coordinates.length === 2 &&
-          typeof payload.coordinates[0] === 'number' &&
-          typeof payload.coordinates[1] === 'number' &&
-          isValidLngLat(payload.coordinates[0], payload.coordinates[1], NULL_ISLAND_EPSILON_1E4)
-        ) {
-          nextCoords = [payload.coordinates[0], payload.coordinates[1]];
-        }
-
-        setResolvedParcel({
-          erfNumber: parcel.erfNumber,
-          suburb: parcel.suburb,
-          zoning: parcel.zoning,
-          extentM2: parcel.extentM2,
-          address: parcel.address,
-          coordinates: nextCoords,
-        });
-        setActiveErfNumber(parcel.erfNumber);
-        setActiveSuburb(parcel.suburb);
-        setErfInput(parcel.erfNumber);
-        setSuburbInput(parcel.suburb);
-
-        const parsedZone = parseInclusionaryZone(parcel.zoning);
-        if (parsedZone) {
-          setManualZone(parsedZone);
-        }
-        if (typeof parcel.extentM2 === 'number' && parcel.extentM2 > 0) {
-          setRawManualArea(String(Math.round(parcel.extentM2)));
-        }
-      } finally {
-        if (lookupRequestIdRef.current === requestId) {
-          setIsLookingUpErf(false);
-        }
-      }
-    },
-    [erfInput, suburbInput]
-  );
-
-  const handleLookupFormSubmit = (event: React.SyntheticEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    void handleErfLookup();
-  };
-
-  const handleSelectAmbiguousSuburb = (selectedSuburb: string) => {
-    setSuburbInput(selectedSuburb);
-    void handleErfLookup(erfInput, selectedSuburb);
-  };
-
-  const handleClearResolvedParcel = () => {
+  const handleMissingZoning = useCallback((notice: MissingZoningNotice) => {
     setResolvedParcel(null);
-    setErfLookupError(null);
-    setAmbiguousSuburbs([]);
-  };
+    setActiveErfNumber(notice.erfNumber ?? '');
+    setActiveSuburb(notice.suburb ?? '');
+  }, []);
+
+  const handleParcelCleared = useCallback(() => {
+    setResolvedParcel(null);
+    setActiveErfNumber('');
+    setActiveSuburb('');
+  }, []);
 
   const handleCopyShareableLink = async () => {
     const sharePath = buildInclusionaryScreenerPath({
@@ -475,152 +427,41 @@ export const InclusionaryScreenerPage: React.FC = () => {
 
         {/* Guest Erf Lookup & Manual Modeling Fallback Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Guest Erf Lookup Card */}
-          <section
-            aria-labelledby="inclusionary-erf-lookup-heading"
-            className="lg:col-span-6 rounded-2xl border border-border-default bg-elevated p-5 sm:p-6 space-y-4"
-          >
-            <div className="space-y-1">
-              <h2
-                id="inclusionary-erf-lookup-heading"
-                className="text-base font-bold text-fg-primary flex items-center gap-2"
-              >
-                <Search className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                Live Cape Town Erf Lookup
-              </h2>
-              <p className="text-xs text-fg-secondary">
-                Look up City of Cape Town base zoning, cadastral extent, and WGS84 coordinates for
-                live SHRZ and UDZ spatial screening.
-              </p>
-            </div>
-
-            <form onSubmit={handleLookupFormSubmit} className="space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="inclusionary-erf-input"
-                    className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-                  >
-                    Erf Number
-                  </label>
-                  <input
-                    id="inclusionary-erf-input"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    placeholder="e.g. 1234"
-                    value={erfInput}
-                    onChange={(e) => setErfInput(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-secondary/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="inclusionary-suburb-input"
-                    className="block text-xs font-semibold text-fg-secondary uppercase tracking-wider"
-                  >
-                    Suburb / Allotment (Optional)
-                  </label>
-                  <input
-                    id="inclusionary-suburb-input"
-                    type="text"
-                    autoComplete="off"
-                    placeholder="e.g. Woodstock"
-                    value={suburbInput}
-                    onChange={(e) => setSuburbInput(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-border-control bg-canvas px-3.5 py-2.5 text-sm text-fg-primary placeholder:text-fg-secondary/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="submit"
-                  disabled={isLookingUpErf}
-                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-primary-fill hover:bg-primary-fill-hover disabled:opacity-60 px-5 py-2.5 text-sm font-bold text-fg-on-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                >
-                  <Search className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  {isLookingUpErf ? 'Looking up Erf...' : 'Screen Erf'}
-                </button>
-                {resolvedParcel && (
-                  <button
-                    type="button"
-                    onClick={handleClearResolvedParcel}
-                    className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-border-control bg-canvas px-4 py-2 text-xs font-semibold text-fg-secondary hover:text-fg-primary transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  >
-                    <X className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    Switch to Manual Modeling
-                  </button>
-                )}
-              </div>
-            </form>
-
-            {/* 409 Ambiguous Suburb Disambiguation */}
-            {ambiguousSuburbs.length > 0 && (
-              <div
-                role="region"
-                aria-label="Suburb disambiguation"
-                className="rounded-xl border border-state-warning-border bg-state-warning-bg p-4 space-y-2.5"
-              >
-                <p className="text-xs font-semibold text-fg-primary">
-                  Multiple suburbs match Erf {erfInput.trim()}. Select a suburb to continue:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {ambiguousSuburbs.map((suburbOption) => (
-                    <button
-                      key={suburbOption}
-                      type="button"
-                      onClick={() => handleSelectAmbiguousSuburb(suburbOption)}
-                      className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                    >
-                      <MapPin className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
-                      {suburbOption}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Lookup Error / Fallback Guidance */}
-            {erfLookupError && (
-              <div
-                role="alert"
-                className="rounded-xl border border-state-warning-border bg-state-warning-bg p-3.5 text-xs text-fg-primary flex items-start gap-2.5"
-              >
-                <AlertCircle className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
-                <p>{erfLookupError}</p>
-              </div>
-            )}
-
-            {/* Resolved Parcel Summary */}
-            {resolvedParcel && (
-              <div className="rounded-xl border border-state-success-border bg-state-success-bg p-4 space-y-1.5">
-                <div className="flex items-center gap-2 text-sm font-bold text-fg-primary">
-                  <CheckCircle2 className="w-4 h-4 text-state-success shrink-0" aria-hidden="true" />
-                  Resolved Live Parcel: Erf {resolvedParcel.erfNumber}
-                  {resolvedParcel.suburb ? `, ${resolvedParcel.suburb}` : ''}
-                </div>
-                <p className="text-xs text-fg-secondary">
-                  Zoning: <strong className="text-fg-primary">{resolvedParcel.zoning || 'Missing'}</strong>
-                  {' • '}
-                  Extent:{' '}
-                  <strong className="text-fg-primary">
-                    {typeof resolvedParcel.extentM2 === 'number'
-                      ? `${Math.round(resolvedParcel.extentM2).toLocaleString('en-ZA')} m²`
-                      : 'Unavailable'}
-                  </strong>
-                  {resolvedParcel.address ? ` • ${resolvedParcel.address}` : ''}
-                </p>
-                {!resolvedParcel.coordinates && (
-                  <p className="text-xs text-state-warning font-medium">
-                    Parcel coordinates were omitted or invalid in the cadastre response. CapeWise
-                    does not fabricate parcel coordinates; switch to Manual Modeling to evaluate an
-                    indicative SHRZ corridor preset.
+          {/* Live Cape Town Property Lookup Card */}
+          <div className="lg:col-span-6">
+            <PublicParcelLookupCard
+              idPrefix="inclusionary"
+              heading="Live Cape Town Property Lookup"
+              description="Search by Cape Town street address or erf number to prefill base zoning, cadastral extent, and WGS84 coordinates for live SHRZ and UDZ spatial screening."
+              variant="default"
+              erfSubmitLabel="Screen Erf"
+              requireZoning={true}
+              useResolvedApiUrl={true}
+              initialErf={activeErfNumber}
+              initialSuburb={activeSuburb}
+              hasActiveParcel={Boolean(
+                resolvedParcel || activeErfNumber || publicParcel?.hasActiveParcel
+              )}
+              onParcelResolved={handleParcelResolved}
+              onMissingZoning={handleMissingZoning}
+              onParcelCleared={handleParcelCleared}
+              renderResolvedExtras={(parcel) => (
+                <div className="space-y-1">
+                  <p className="text-xs font-semibold text-fg-primary">
+                    Resolved Live Parcel: Erf {parcel.erfNumber}
+                    {parcel.suburb ? `, ${parcel.suburb}` : ''}
                   </p>
-                )}
-              </div>
-            )}
-          </section>
+                  {!parcel.coordinates && (
+                    <p className="text-xs text-state-warning font-medium">
+                      Parcel coordinates were omitted or invalid in the cadastre response. CapeWise
+                      does not fabricate parcel coordinates; switch to Manual Modeling to evaluate an
+                      indicative SHRZ corridor preset.
+                    </p>
+                  )}
+                </div>
+              )}
+            />
+          </div>
 
           {/* Manual Modeling Fallback Card */}
           <section
@@ -778,19 +619,19 @@ export const InclusionaryScreenerPage: React.FC = () => {
                 Hospitality Screener
               </Link>
               <Link
-                to="/str-screener"
+                to={publicParcel?.buildStrScreenerLink() ?? '/str-screener'}
                 className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 STR Screener
               </Link>
               <Link
-                to="/second-dwelling"
+                to={publicParcel?.buildSecondDwellingLink() ?? '/second-dwelling'}
                 className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 Second-Dwelling Screener
               </Link>
               <Link
-                to="/rates"
+                to={publicParcel?.buildRatesLink() ?? '/rates'}
                 className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:underline underline-offset-4"
               >
                 Rates Calculator

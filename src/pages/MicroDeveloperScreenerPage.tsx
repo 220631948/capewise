@@ -32,6 +32,8 @@
  *   Output: Rendered micro-developer SSRU yield screener with URL sync
  *
  * CHANGE NOTES:
+ *   - 2027-01-02: Wired PublicParcelContext hydration via resolveInitialPublicParcel
+ *     and parcel-aware footer navigation links.
  *   - 2026-12-31: Created for public /micro-developer SSRU & PT1/PT2 yield screener launch.
  *
  * AI AGENT NOTES:
@@ -40,10 +42,14 @@
  * ============================================================
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { Building2, Link as LinkIcon } from 'lucide-react';
 import { useRouteMeta } from '@/hooks/useRouteMeta';
+import {
+  resolveInitialPublicParcel,
+  useOptionalPublicParcel,
+} from '@/contexts/PublicParcelContext';
 import {
   MicroDeveloperScreenerPanel,
   type MicroDeveloperStateSnapshot,
@@ -65,15 +71,55 @@ export const MicroDeveloperScreenerPage: React.FC = () => {
   });
 
   const [searchParams, setSearchParams] = useSearchParams();
+  const publicParcel = useOptionalPublicParcel();
 
-  const initialZone = parseMicroDeveloperZone(searchParams.get('zone'));
-  const initialErfAreaSqm = parseScreenerErfArea(searchParams.get('area'));
-  const initialExistingGfaSqm = parseScreenerExistingGfa(searchParams.get('gfa'));
-  const initialParkingZone = parseMicroDeveloperParkingZone(searchParams.get('parking'));
-  const initialUnitSizeSqm = parseMicroDeveloperUnitSize(searchParams.get('unitSize'));
-  const initialSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
-  const initialErf = searchParams.get('erf')?.trim() || undefined;
-  const initialSuburb = searchParams.get('suburb')?.trim() || undefined;
+  const urlZone = parseMicroDeveloperZone(searchParams.get('zone'));
+  const urlErfAreaSqm = parseScreenerErfArea(searchParams.get('area'));
+  const urlExistingGfaSqm = parseScreenerExistingGfa(searchParams.get('gfa'));
+  const urlParkingZone = parseMicroDeveloperParkingZone(searchParams.get('parking'));
+  const urlUnitSizeSqm = parseMicroDeveloperUnitSize(searchParams.get('unitSize'));
+  const urlSg26 = searchParams.get('sg26')?.trim().toUpperCase() || undefined;
+  const urlErf = searchParams.get('erf')?.trim() || undefined;
+  const urlSuburb = searchParams.get('suburb')?.trim() || undefined;
+
+  const resolvedInitial = resolveInitialPublicParcel(
+    {
+      erf: urlErf ?? null,
+      suburb: urlSuburb ?? null,
+      sg26: urlSg26 ?? null,
+      zoning: urlZone ?? null,
+      extentM2: urlErfAreaSqm ?? null,
+    },
+    publicParcel?.parcel
+  );
+
+  const initialZone = urlZone ?? parseMicroDeveloperZone(resolvedInitial.parcel.zoning ?? null);
+  const initialErfAreaSqm =
+    urlErfAreaSqm ??
+    (typeof resolvedInitial.parcel.extentM2 === 'number' && resolvedInitial.parcel.extentM2 > 0
+      ? Math.round(resolvedInitial.parcel.extentM2)
+      : undefined);
+  const initialExistingGfaSqm = urlExistingGfaSqm;
+  const initialParkingZone = urlParkingZone;
+  const initialUnitSizeSqm = urlUnitSizeSqm;
+  const initialSg26 = resolvedInitial.parcel.sg26 || undefined;
+  const initialErf = resolvedInitial.parcel.erf || undefined;
+  const initialSuburb = resolvedInitial.parcel.suburb || undefined;
+
+  const syncedInitialUrlRef = useRef(false);
+  useEffect(() => {
+    if (syncedInitialUrlRef.current || !publicParcel) return;
+    syncedInitialUrlRef.current = true;
+    if (urlErf || urlSuburb || urlSg26) {
+      publicParcel.replaceParcel({
+        erf: urlErf ?? '',
+        suburb: urlSuburb ?? '',
+        sg26: urlSg26 ?? null,
+        zoning: urlZone ?? null,
+        extentM2: urlErfAreaSqm ?? null,
+      });
+    }
+  }, [publicParcel, urlErf, urlSuburb, urlSg26, urlZone, urlErfAreaSqm]);
 
   const handleStateChange = useCallback(
     (state: MicroDeveloperStateSnapshot) => {
@@ -152,13 +198,13 @@ export const MicroDeveloperScreenerPage: React.FC = () => {
           </span>
           <div className="flex flex-wrap items-center gap-4">
             <Link
-              to="/second-dwelling"
+              to={publicParcel?.buildSecondDwellingLink() ?? '/second-dwelling'}
               className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Second-Dwelling Screener
             </Link>
             <Link
-              to="/rates"
+              to={publicParcel?.buildRatesLink() ?? '/rates'}
               className="inline-flex min-h-[44px] items-center text-primary-600 dark:text-primary-400 hover:text-primary-500 dark:hover:text-primary-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
             >
               Rates Calculator
