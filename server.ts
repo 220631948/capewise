@@ -927,13 +927,13 @@ import { resolveTrustProxySetting } from './src/server/http/trustProxy.ts';
 
 const impersonateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200, // limit each IP to 200 requests per windowMs
+  limit: 200, // limit each IP to 200 requests per windowMs
   message: { error: "Too many impersonation requests, please try again later." },
 });
 
 const geminiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
+  limit: 60, // limit each IP to 60 requests per windowMs to protect quota (TD-1)
   message: { error: "Too many Gemini AI requests, please try again later.", isQuotaExceeded: true },
 });
 
@@ -943,62 +943,62 @@ const proxyLimiter = rateLimit({
   // chunks per active layer), so 60/min guaranteed 429s for normal use. The
   // SSRF allowlist/DNS guard remains the security control; this limiter only
   // shapes load, and 300/min still bounds it.
-  max: 300, // 300 requests per minute
+  limit: 300, // 300 requests per minute
   message: { code: "RATE_LIMITED", message: "Too many proxy requests, try again later." },
 });
 
 // Rate limiters for previously unprotected endpoints (M7)
 const cctCadastreLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 30,
+  limit: 30,
   message: { success: false, error: "Too many cadastre requests, try again later.", code: "RATE_LIMITED" },
 });
 
 const searchLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 60,
+  limit: 60,
   message: { success: false, error: "Too many search requests, try again later.", code: "RATE_LIMITED" },
 });
 
 const adminBootstrapLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 5,
+  limit: 5,
   message: { success: false, error: "Too many bootstrap attempts, try again later.", code: "RATE_LIMITED" },
 });
 
 const adminWriteLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 10,
+  limit: 10,
   message: { success: false, error: "Too many admin write requests, try again later.", code: "RATE_LIMITED" },
 });
 
 const tenantBrandingReadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 120,
+  limit: 120,
   message: { success: false, error: "Too many branding requests, try again later.", code: "RATE_LIMITED" },
 });
 
 const registerTenantLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
-  max: 3,
+  limit: 3,
   message: { success: false, error: "Too many tenant registrations, try again later.", code: "RATE_LIMITED" },
 });
 
 const autoProvisionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  limit: 20,
   message: { success: false, error: "Too many workspace provisioning attempts, try again later.", code: "RATE_LIMITED" },
 });
 
 const invitePreviewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 30,
+  limit: 30,
   message: { valid: false, status: "invalid", error: "Too many invitation lookup attempts, try again later.", code: "RATE_LIMITED" },
 });
 
 const billingLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 60,
+  limit: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { success: false, error: "Too many billing requests, try again later.", code: "RATE_LIMITED" },
@@ -1009,7 +1009,7 @@ const billingLimiter = rateLimit({
 // traffic; the client falls back to /api/tiles on any non-200 response.
 const pmtilesDescriptorLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 120,
+  limit: 120,
   message: { code: "RATE_LIMITED", message: "Too many cadastral tile descriptor requests, try again later." },
 });
 
@@ -1017,7 +1017,7 @@ const pmtilesDescriptorLimiter = rateLimit({
 // stricter per-route limiters so authorization handlers are always bounded.
 const apiBaselineLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 1200,
+  limit: 1200,
   standardHeaders: true,
   legacyHeaders: false,
   message: { code: "RATE_LIMITED", message: "Too many API requests, try again later." },
@@ -1025,7 +1025,7 @@ const apiBaselineLimiter = rateLimit({
 
 const cspReportLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 30,
+  limit: 30,
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -1600,7 +1600,7 @@ async function startServer() {
   if (DEV_LOGIN_ENABLED && devIdentities.length > 0) {
     const devLoginLimiter = rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: 20,
+      limit: 20,
       standardHeaders: true,
       legacyHeaders: false,
       message: { error: 'Too many dev-login attempts. Try again later.' },
@@ -2051,7 +2051,7 @@ async function startServer() {
   // Google Maps Platform Proxies limits
   const mapsLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
-    max: 100, // 100 requests per minute
+    limit: 100, // 100 requests per minute
     message: { error: "Too many requests to Google Maps proxy." },
   });
 
@@ -2060,7 +2060,7 @@ async function startServer() {
   // Geocoding proxy — authenticated, rate-limited, server-side keys only.
   const geocodeLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
-    max: 60,
+    limit: 60,
     message: { error: "Too many geocoding requests, please try again later.", isQuotaExceeded: true },
   });
   configureDefaultNominatimPersistentCache(
@@ -2079,7 +2079,7 @@ async function startServer() {
   // CSV import — authenticated, rate-limited.
   const importLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
-    max: 30,
+    limit: 30,
     message: { error: "Too many import requests, please try again later.", isQuotaExceeded: true },
   });
   app.use('/api/import', importLimiter, requireAuth());
@@ -2948,7 +2948,7 @@ async function startServer() {
   if (DEV_SEED_ENABLED && bootstrapSeedUsers.length > 0) {
     const devSeedLimiter = rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: 5,
+      limit: 5,
       standardHeaders: true,
       legacyHeaders: false,
       message: { error: 'Too many bootstrap attempts. Try again later.' },
@@ -5770,13 +5770,13 @@ async function startServer() {
 
   const mcpLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
-    max: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
+    limit: 60, // 60 requests per minute (FEAT-DEV-001 standard limit)
     message: { error: 'Too many MCP requests. Rate limit is 60 req/min.', code: 'RATE_LIMIT_EXCEEDED' },
   });
 
   const mcpSandboxLimiter = rateLimit({
     windowMs: 1 * 60 * 1000, // 1 minute
-    max: 15, // Strict public sandbox IP limit
+    limit: 15, // Strict public sandbox IP limit
     message: {
       error: 'Too many sandbox preview requests. Rate limit is 15 req/min. Create a Free Sandbox API key for higher limits.',
       code: 'SANDBOX_RATE_LIMIT_EXCEEDED',
@@ -6169,7 +6169,7 @@ async function startServer() {
   // ==========================================
   const azureStorageLimiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
-    max: 200, // limit each IP to 200 requests per windowMs
+    limit: 200, // limit each IP to 200 requests per windowMs
     message: { error: 'Too many storage requests, please try again later.' },
   });
 
@@ -6574,7 +6574,7 @@ async function startServer() {
   // Self-serve POPIA data export & re-authenticated account deletion.
   const accountLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 10,
+    limit: 10,
     message: {
       success: false,
       error: 'Too many account requests. Please wait a few minutes and try again.',
@@ -6663,7 +6663,7 @@ async function startServer() {
 
   const planningLimiter = rateLimit({
     windowMs: 1 * 60 * 1000,
-    max: 60,
+    limit: 60,
     message: { success: false, error: "Too many planning requests, try again later.", code: "RATE_LIMITED" },
   });
 
@@ -6779,7 +6779,7 @@ async function startServer() {
   // from ProfilePage and RightDetailDrawer).
   const supportLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 20,
+    limit: 20,
     message: {
       success: false,
       error: 'Too many support requests. Please wait a few minutes and try again.',
@@ -9240,7 +9240,7 @@ async function startServer() {
   // buyer's email address (never inline in the HTTP response).
   const commercialRecoveryLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 10,
+    limit: 10,
     message: {
       error: 'Too many recovery requests. Please wait a few minutes and try again.',
       code: 'RATE_LIMITED',

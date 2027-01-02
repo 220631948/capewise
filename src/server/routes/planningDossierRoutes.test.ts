@@ -170,7 +170,7 @@ before(async () => {
   }));
   const testDossierLimiter = rateLimit({
     windowMs: 60_000,
-    max: 1000,
+    limit: 1000,
     standardHeaders: false,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },
@@ -963,7 +963,7 @@ test('permitwise dossier compile rejects unauthenticated requests with 401 struc
 
   const compileTestLimiter = rateLimit({
     windowMs: 60_000,
-    max: 1000,
+    limit: 1000,
     standardHeaders: false,
     legacyHeaders: false,
     validate: { trustProxy: false, forwardedHeader: false },

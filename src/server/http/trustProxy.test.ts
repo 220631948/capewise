@@ -175,7 +175,7 @@ describe('Express trust proxy + express-rate-limit integration', () => {
     try {
       const limiter = rateLimit({
         windowMs: 60_000,
-        max: 2,
+        limit: 2,
         standardHeaders: true,
         legacyHeaders: false,
         message: { code: 'RATE_LIMITED' },
@@ -236,7 +236,7 @@ describe('Express trust proxy + express-rate-limit integration', () => {
 
     const limiter = rateLimit({
       windowMs: 60_000,
-      max: 2,
+      limit: 2,
       message: { code: 'RATE_LIMITED' },
     });
 

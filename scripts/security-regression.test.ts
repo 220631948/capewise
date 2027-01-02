@@ -684,7 +684,7 @@ describe('CWE-269 — Admin target privilege guard (unit + HTTP)', () => {
 
     const testInviteLimiter = rateLimit({
       windowMs: 15 * 60 * 1000,
-      max: 5,
+      limit: 5,
       message: { success: false, error: 'Too many admin write requests, try again later.', code: 'RATE_LIMITED' },
     });
 

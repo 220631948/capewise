@@ -708,7 +708,7 @@ export function createImportRouter(deps: ImportRouteDependencies): Router {
   // Per-tenant upload rate limit for GIS archive uploads (keyed strictly by verified tenant/user).
   const gisUploadTenantLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: deps.gisUploadRateLimitMax ?? 20,
+    limit: deps.gisUploadRateLimitMax ?? 20,
     standardHeaders: true,
     legacyHeaders: false,
     keyGenerator: (req: Request) => {
