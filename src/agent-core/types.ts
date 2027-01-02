@@ -229,6 +229,9 @@ export interface BylawRagClauseHit {
   zoningTags: string[];
   excerpt: string;
   sourceUrl: string;
+  effectiveDate?: string;
+  amendmentSource?: string;
+  verificationStatus?: 'verified' | 'unverified' | 'superseded';
   score: number;
 }
 
