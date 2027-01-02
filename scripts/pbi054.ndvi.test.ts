@@ -166,6 +166,31 @@ test('requires an assetUrl when TiTiler is configured', async () => {
   assert.equal(state.headers['cache-control'], 'no-store');
 });
 
+test('rejects non-integer or path-traversal tile coordinates without calling upstream', async () => {
+  let fetched = false;
+  const handler = createTileProxyHandler({
+    titilerUrl: 'https://titiler.invalid',
+    fetchImpl: (async () => { fetched = true; throw new Error('must not fetch'); }) as typeof fetch
+  });
+
+  const invalidCoords = [
+    { z: '..', x: '2', y: '3' },
+    { z: '1', x: '2/../../admin', y: '3' },
+    { z: '1', x: '2', y: '3@evil.test' },
+    { z: '25', x: '0', y: '0' },
+    { z: '-1', x: '0', y: '0' },
+  ];
+
+  for (const coords of invalidCoords) {
+    const state = { headers: {} as Record<string, string> };
+    await handler({ ...coords, query: { assetUrl: ALLOWED_ASSET } }, fakeResponse(state));
+    assert.equal(fetched, false);
+    assert.equal(state.statusCode, 400);
+    assert.equal((state.body as { code?: string }).code, 'INVALID_NDVI_QUERY');
+    assert.equal(state.headers['cache-control'], 'no-store');
+  }
+});
+
 test('emits the seven-day public caching contract on success and no-store on failure', async () => {
   let requested: string | undefined;
   const okHandler = createTileProxyHandler({

@@ -15,8 +15,8 @@
  *   - 2026-12-31: Wired request-scoped AbortController, premature close cancellation,
  *     18s route deadline budget, and SentinelCogDeps support in createSpectralSampleHandler.
  *   - 2027-01-02: Standardized error telemetry (console.error + captureServerException /
- *     sendSafeError), 504/502 timeout classification, and Cache-Control: no-store on all
- *     4xx/5xx paths across tile proxy, spectral sample, and STAC search routes.
+ *     sendSafeError), 504/502 timeout classification, Cache-Control: no-store on all
+ *     4xx/5xx paths, and strict integer z/x/y validation in createTileProxyHandler.
  * AI AGENT NOTES:  - Keep all upstream hosts bounded by timeout and provenance-labelled.
  * ============================================================
  */
@@ -64,6 +64,20 @@ function reportNdviException(
   } catch {
     // Telemetry must never break the response path.
   }
+}
+
+const MAX_TILE_ZOOM = 24;
+const MAX_TILE_INDEX = (2 ** MAX_TILE_ZOOM) - 1;
+
+function parseTileCoordinate(raw: string, label: 'z' | 'x' | 'y', max: number): number {
+  if (!/^\d+$/.test(raw)) {
+    throw new NdviQueryValidationError(`${label} must be a non-negative integer.`);
+  }
+  const value = Number.parseInt(raw, 10);
+  if (!Number.isSafeInteger(value) || value < 0 || value > max) {
+    throw new NdviQueryValidationError(`${label} must be an integer between 0 and ${max}.`);
+  }
+  return value;
 }
 
 export interface TileProxyOptions {
@@ -115,7 +129,25 @@ export function createTileProxyHandler(options: TileProxyOptions = {}) {
       return;
     }
 
-    const target = new URL(`${titilerUrl.replace(/\/$/, '')}/cog/tiles/${request.z}/${request.x}/${request.y}.png`);
+    let z: number;
+    let x: number;
+    let y: number;
+    try {
+      z = parseTileCoordinate(request.z, 'z', MAX_TILE_ZOOM);
+      x = parseTileCoordinate(request.x, 'x', MAX_TILE_INDEX);
+      y = parseTileCoordinate(request.y, 'y', MAX_TILE_INDEX);
+    } catch (error) {
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(400).json({
+        code: 'INVALID_NDVI_QUERY',
+        message: error instanceof Error ? error.message : 'Tile coordinates must be non-negative integers.'
+      });
+      return;
+    }
+
+    const baseTitilerUrl = new URL(titilerUrl);
+    const basePath = baseTitilerUrl.pathname.replace(/\/$/, '');
+    const target = new URL(`${basePath}/cog/tiles/${z}/${x}/${y}.png`, baseTitilerUrl.origin);
     target.searchParams.set('expression', request.query.expression ?? '(B08-B04)/(B08+B04)');
     target.searchParams.set('url', assetUrl);
 
