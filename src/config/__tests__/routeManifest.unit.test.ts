@@ -401,6 +401,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
           '/semigration-screener',
           '/wayleave-screener',
           '/inclusionary-housing',
+          '/epc-screener',
           '/verify',
         ],
       );
@@ -413,6 +414,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
       assert.strictEqual(searchManifestRoutes('semigration', access)[0]?.fullPath, '/semigration-screener');
       assert.strictEqual(searchManifestRoutes('wayleave', access)[0]?.fullPath, '/wayleave-screener');
       assert.strictEqual(searchManifestRoutes('inclusionary', access)[0]?.fullPath, '/inclusionary-housing');
+      assert.strictEqual(searchManifestRoutes('epc', access)[0]?.fullPath, '/epc-screener');
       assert.strictEqual(searchManifestRoutes('verify', access)[0]?.fullPath, '/verify');
     }
 
@@ -462,6 +464,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/app/services/billing',
         '/app/services/valuations',
         '/app/suburbs',
+        '/epc-screener',
         '/hospitality-screener',
         '/inclusionary-housing',
         '/liquor-screener',
@@ -641,6 +644,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
         '/semigration-screener',
         '/wayleave-screener',
         '/inclusionary-housing',
+        '/epc-screener',
         '/verify',
       ],
     );
@@ -650,6 +654,7 @@ describe('Unified Route Manifest (src/config/routeManifest.ts)', () => {
     assert.strictEqual(searchManifestRoutes('Airbnb', { isAuthenticated: false })[0]?.fullPath, '/str-screener');
     assert.strictEqual(searchManifestRoutes('MPBL 35', { isAuthenticated: false })[0]?.fullPath, '/second-dwelling');
     assert.strictEqual(searchManifestRoutes('WCLA', { isAuthenticated: false })[0]?.fullPath, '/liquor-screener');
+    assert.strictEqual(searchManifestRoutes('SANEDI', { isAuthenticated: false })[0]?.fullPath, '/epc-screener');
     assert.strictEqual(searchManifestRoutes('SHA-256', { isAuthenticated: false })[0]?.fullPath, '/verify');
 
     // Map discovery rail quick jumps adapt to authentication state

@@ -88,7 +88,11 @@ import {
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
+export type DossierProfile =
+  | 'TIER_1_FACTUAL'
+  | 'TIER_2_FEASIBILITY'
+  | 'TIER_3_LIQUOR_SITING'
+  | 'EPC_COMPLIANCE_PACK';
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -251,13 +255,14 @@ const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
   TIER_1_FACTUAL: 1,
   TIER_2_FEASIBILITY: 2,
   TIER_3_LIQUOR_SITING: 3,
+  EPC_COMPLIANCE_PACK: 4,
 };
 
 /**
  * Check whether an entitlement token's dossier profile covers the requested profile.
  * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
  * TIER_1_FACTUAL covers only TIER_1_FACTUAL;
- * TIER_3_LIQUOR_SITING is a specialized WCLA SKU that covers only TIER_3_LIQUOR_SITING.
+ * TIER_3_LIQUOR_SITING and EPC_COMPLIANCE_PACK are specialized SKUs that cover only themselves.
  * Unknown or missing profiles fail closed.
  */
 export function doesProfileCover(
@@ -267,6 +272,9 @@ export function doesProfileCover(
   if (!tokenProfile || !requestedProfile) return false;
   if (tokenProfile === 'TIER_3_LIQUOR_SITING' || requestedProfile === 'TIER_3_LIQUOR_SITING') {
     return tokenProfile === 'TIER_3_LIQUOR_SITING' && requestedProfile === 'TIER_3_LIQUOR_SITING';
+  }
+  if (tokenProfile === 'EPC_COMPLIANCE_PACK' || requestedProfile === 'EPC_COMPLIANCE_PACK') {
+    return tokenProfile === 'EPC_COMPLIANCE_PACK' && requestedProfile === 'EPC_COMPLIANCE_PACK';
   }
   const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
   const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
@@ -922,9 +930,11 @@ export class PaymentGatewayService {
     const basePrice =
       profile === 'TIER_1_FACTUAL'
         ? 199
-        : profile === 'TIER_3_LIQUOR_SITING'
-          ? 550
-          : 450;
+        : profile === 'EPC_COMPLIANCE_PACK'
+          ? 399
+          : profile === 'TIER_3_LIQUOR_SITING'
+            ? 550
+            : 450;
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
       return { amountZar: upgradeDelta, isUpgrade: true };
@@ -1045,9 +1055,11 @@ export class PaymentGatewayService {
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
-        : params.profile === 'TIER_3_LIQUOR_SITING'
-          ? `CapeWise WCLA Liquor Siting Dossier (Erf ${params.erfNumber} ${params.suburb})`
-          : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+        : params.profile === 'EPC_COMPLIANCE_PACK'
+          ? `CapeWise EPC Compliance Pack (Erf ${params.erfNumber} ${params.suburb})`
+          : params.profile === 'TIER_3_LIQUOR_SITING'
+            ? `CapeWise WCLA Liquor Siting Dossier (Erf ${params.erfNumber} ${params.suburb})`
+            : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
     const session = await this.provider.createSession({
       amountZar,

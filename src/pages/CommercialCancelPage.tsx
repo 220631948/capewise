@@ -53,7 +53,10 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 
 function parseDossierProfile(raw: string | null): DossierProfile {
-  return raw === 'TIER_3_LIQUOR_SITING' || raw === 'TIER_2_FEASIBILITY' || raw === 'TIER_1_FACTUAL'
+  return raw === 'EPC_COMPLIANCE_PACK' ||
+    raw === 'TIER_3_LIQUOR_SITING' ||
+    raw === 'TIER_2_FEASIBILITY' ||
+    raw === 'TIER_1_FACTUAL'
     ? raw
     : 'TIER_1_FACTUAL';
 }

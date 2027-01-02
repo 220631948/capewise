@@ -396,4 +396,77 @@ describe('singleParcelWebhookFulfillment', () => {
     assert.equal(sealDoc.reportType, 'liquor_siting_dossier');
     assert.equal(dispatchedEmails.length, 1);
   });
+
+  test('fulfills EPC_COMPLIANCE_PACK webhook payment using stored EPC metadata and persists epc_energy_compliance_pack seal', async () => {
+    const db = makeInMemoryDb();
+    const blobStore = makeInMemoryBlobStore();
+    const gateway = new PaymentGatewayService({
+      provider: new MockPaymentProvider(),
+      db: db as unknown as ConstructorParameters<typeof PaymentGatewayService>[0]['db'],
+      secretKey: 'unit-test-hmac-secret',
+    });
+
+    await db.collection('commercial_checkout_sessions').doc('pf_ord_epc_001').set({
+      sessionId: 'pf_ord_epc_001',
+      profile: 'EPC_COMPLIANCE_PACK',
+      erfNumber: '104958',
+      suburb: 'Claremont',
+      metadata: {
+        occupancyClass: 'G1',
+        ownershipType: 'private',
+        netFloorAreaM2: 2450,
+      },
+    });
+
+    const dispatchedEmails: DispatchReceiptEmailParams[] = [];
+    const result = await fulfillSingleParcelWebhookPayment(
+      {
+        payment_status: 'COMPLETE',
+        pf_payment_id: 'pf_epc_001',
+        m_payment_id: 'ord_epc_001',
+        amount_gross: '399.00',
+        email_address: 'facilities@commercial-owner.co.za',
+        custom_str1: '104958',
+        custom_str2: 'Claremont',
+        custom_str3: 'EPC_COMPLIANCE_PACK',
+        custom_str4: 'C01600070010495800000',
+        custom_str5: 'uid_epc_buyer',
+      },
+      {
+        db,
+        gateway,
+        blobStore,
+        lookupCoctErf: async () =>
+          ({
+            status: 'found',
+            parcel: {
+              erfNumber: '104958',
+              suburb: 'Claremont',
+              zoning: 'GB5',
+              extentM2: 1800,
+              address: '25 Main Road, Claremont',
+              coordinates: [18.4648, -33.9806],
+            },
+          }) as unknown as Awaited<
+            ReturnType<NonNullable<Parameters<typeof fulfillSingleParcelWebhookPayment>[1]['lookupCoctErf']>>
+          >,
+        dispatchReceiptEmail: async (params) => {
+          dispatchedEmails.push(params);
+        },
+      },
+    );
+
+    assert.equal(result.status, 200);
+    assert.equal(result.body.success, true);
+    const sealId = String(result.body.sealId || '');
+    assert.ok(sealId.length > 0);
+    assert.ok(blobStore.blobs.has(sealId), 'sealed EPC PDF must be uploaded to blob store');
+    const pdfHeader = blobStore.blobs.get(sealId)!.subarray(0, 5).toString('latin1');
+    assert.equal(pdfHeader, '%PDF-');
+
+    const sealDoc = db.docs.get(`report_seals/${sealId}`);
+    assert.ok(sealDoc, 'report_seals document must be persisted');
+    assert.equal(sealDoc.reportType, 'epc_energy_compliance_pack');
+    assert.equal(dispatchedEmails.length, 1);
+  });
 });

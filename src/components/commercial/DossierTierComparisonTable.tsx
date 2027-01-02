@@ -30,7 +30,11 @@ import { FACTUAL_RECORD_STATUTORY_BASIS } from '@/services/dossierStatutoryConst
 import { cn } from '@/lib/utils';
 import { Table, TableHead } from '@/components/ui/Table';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
+export type DossierProfile =
+  | 'TIER_1_FACTUAL'
+  | 'TIER_2_FEASIBILITY'
+  | 'TIER_3_LIQUOR_SITING'
+  | 'EPC_COMPLIANCE_PACK';
 export type DossierPrivacyMode = 'no_pi' | 'standard';
 
 export const DEFAULT_DOSSIER_PRIVACY_MODE: DossierPrivacyMode = 'no_pi';
@@ -90,6 +94,15 @@ export const DOSSIER_TIERS: Record<DossierProfile, DossierTierSpec> = {
     summary:
       'DMS 2015 liquor zoning rights, CoCT 2013 trading-hours category & Section 6 triggers, 500m sensitive-site proximity table, ward-notice metadata, and verification seal.',
   },
+  EPC_COMPLIANCE_PACK: {
+    id: 'EPC_COMPLIANCE_PACK',
+    title: 'EPC Certificate-Readiness & SANS 10400-XA Pack',
+    shortLabel: 'EPC Pack (R399)',
+    priceZar: 399,
+    statutoryBasis: 'DMRE GN 700 (2020), SANS 1544 Zone 4 & SANS 10400-XA',
+    summary:
+      'DMRE mandatory EPC threshold determination, indicative SANS 1544 Zone 4 A–G band, rooftop solar offset, EDGE 20% readiness, and verification seal.',
+  },
 };
 
 export interface DossierFeatureRow {
@@ -97,18 +110,20 @@ export interface DossierFeatureRow {
   tier1: boolean | string;
   tier2: boolean | string;
   tier3: boolean | string;
+  epcPack: boolean | string;
 }
 
 const COMPARISON_ROWS: DossierFeatureRow[] = [
-  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450', tier3: 'R550' },
-  { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true, tier3: true },
-  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true, tier3: false },
-  { label: 'Environmental hazard screening', tier1: false, tier2: true, tier3: false },
-  { label: 'Buildable envelope & setbacks', tier1: false, tier2: true, tier3: false },
-  { label: 'Section 42 departure & blockers', tier1: false, tier2: true, tier3: false },
-  { label: 'WCLA Act 4 of 2008 zoning & trading hours', tier1: false, tier2: false, tier3: true },
-  { label: '500m sensitive-site & ward notice', tier1: false, tier2: false, tier3: true },
-  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true, tier3: true },
+  { label: 'One-time parcel price', tier1: 'R199', tier2: 'R450', tier3: 'R550', epcPack: 'R399' },
+  { label: 'Cadastral extent & DMS zoning', tier1: true, tier2: true, tier3: true, epcPack: true },
+  { label: 'GV2025 & post-SAPOA annual rates', tier1: true, tier2: true, tier3: false, epcPack: false },
+  { label: 'Environmental hazard screening', tier1: false, tier2: true, tier3: false, epcPack: false },
+  { label: 'Buildable envelope & setbacks', tier1: false, tier2: true, tier3: false, epcPack: false },
+  { label: 'Section 42 departure & blockers', tier1: false, tier2: true, tier3: false, epcPack: false },
+  { label: 'DMRE GN 700 EPC, SANS 1544 & EDGE 20%', tier1: false, tier2: false, tier3: false, epcPack: true },
+  { label: 'WCLA Act 4 of 2008 zoning & trading hours', tier1: false, tier2: false, tier3: true, epcPack: false },
+  { label: '500m sensitive-site & ward notice', tier1: false, tier2: false, tier3: true, epcPack: false },
+  { label: 'Verification seal (/verify/:sealId)', tier1: true, tier2: true, tier3: true, epcPack: true },
 ];
 
 export const SAMPLE_SEA_POINT_PDF_HREF = '/samples/capewise-sample-sea-point.pdf';
@@ -230,6 +245,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
   const tiers = [
     DOSSIER_TIERS.TIER_1_FACTUAL,
     DOSSIER_TIERS.TIER_2_FEASIBILITY,
+    DOSSIER_TIERS.EPC_COMPLIANCE_PACK,
     DOSSIER_TIERS.TIER_3_LIQUOR_SITING,
   ];
   const isCompact = variant === 'compact';
@@ -260,7 +276,7 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
       )}
     >
       {/* Interactive Tier Selector Cards */}
-      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-3')}>
+      <div className={cn('grid gap-2', isCompact ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2')}>
         {tiers.map((tier) => {
           const isSelected = selectedProfile === tier.id;
           const baseCardClass = cn(
@@ -339,6 +355,9 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               Tier 2 (R450)
             </TableHead>
             <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-700 dark:text-primary-300">
+              EPC Pack (R399)
+            </TableHead>
+            <TableHead className="h-auto py-2 px-2.5 text-center font-bold text-primary-700 dark:text-primary-300">
               WCLA Liquor (R550)
             </TableHead>
           </tr>
@@ -354,6 +373,9 @@ export const DossierTierComparisonTable: React.FC<DossierTierComparisonTableProp
               </td>
               <td className="py-1.5 px-2.5 text-center">
                 {renderCellValue(row.tier2, 'Tier 2')}
+              </td>
+              <td className="py-1.5 px-2.5 text-center">
+                {renderCellValue(row.epcPack, 'EPC Pack')}
               </td>
               <td className="py-1.5 px-2.5 text-center">
                 {renderCellValue(row.tier3, 'WCLA Liquor')}

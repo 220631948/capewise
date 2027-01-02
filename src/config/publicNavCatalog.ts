@@ -215,6 +215,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
   },
   {
+    path: '/epc-screener',
+    fullPath: '/epc-screener',
+    canonicalTarget: '/epc-screener',
+    label: 'EPC Compliance Screener',
+    shortLabel: 'EPC Screener',
+    description: 'Screen Cape Town commercial and public buildings for mandatory DMRE EPC display rules, SANS 1544 Zone 4 band, SANS 10400-XA renewable offset, and EDGE 20% readiness',
+    keywords: ['epc', 'epc-screener', 'dmre', 'gn 700', 'sanedi', 'sans 1544', 'sans 10400-xa', 'edge', 'energy performance', 'screener'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',

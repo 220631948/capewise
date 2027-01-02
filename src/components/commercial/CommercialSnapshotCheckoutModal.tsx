@@ -89,6 +89,7 @@ import {
 } from '@/components/commercial/DossierTierComparisonTable';
 import { CoctAddressAutocompleteInput } from '@/components/commercial/CoctAddressAutocompleteInput';
 import { LIQUOR_STATUTORY_DISCLAIMER } from '@/services/permitwise/liquorStatutoryDisclaimer';
+import { EPC_ADVISORY_DISCLAIMER } from '@/services/permitwise/epcComplianceScreener';
 import {
   X,
   Check,
@@ -168,6 +169,9 @@ export function buildPilotFallbackHref(erfNumber: string, suburb?: string): stri
 
 export function getDossierAcknowledgementCopy(profile: DossierProfile): string {
   const tier = DOSSIER_TIERS[profile];
+  if (profile === 'EPC_COMPLIANCE_PACK') {
+    return `I acknowledge that ${tier.title} (${tier.shortLabel}) is an indicative advisory readiness screening under DMRE GN 700, SANS 1544, and SANS 10400-XA, and is NOT a legal Energy Performance Certificate (EPC) issued by a SANAS-accredited inspection body.`;
+  }
   if (profile === 'TIER_3_LIQUOR_SITING') {
     return `I acknowledge that ${tier.title} (${tier.shortLabel}) is indicative regulatory intelligence only and does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.`;
   }
@@ -757,6 +761,18 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                   if (error) clearError();
                 }}
               />
+
+              {/* EPC Advisory Disclaimer when EPC Compliance Pack is selected */}
+              {selectedProfile === 'EPC_COMPLIANCE_PACK' && (
+                <div
+                  role="note"
+                  data-testid="checkout-epc-disclaimer"
+                  className="p-3 rounded-lg border border-state-warning-border bg-state-warning-bg text-xs text-fg-primary leading-relaxed"
+                >
+                  <p className="font-semibold text-state-warning mb-1">DMRE EPC &amp; SANS 1544 Advisory Notice</p>
+                  <p className="text-fg-secondary">{EPC_ADVISORY_DISCLAIMER}</p>
+                </div>
+              )}
 
               {/* WCLA Statutory Disclaimer when Tier 3 Liquor Siting Dossier is selected */}
               {selectedProfile === 'TIER_3_LIQUOR_SITING' && (

@@ -55,10 +55,15 @@
 import {
   fulfillAndStoreSealedDossier,
   type ArtifactBlobStore,
+  type EpcDossierFulfillmentConfig,
   type FulfillSealedDossierParams,
   type FulfillSealedDossierResult,
   type LiquorDossierFulfillmentConfig,
 } from './commercialArtifactService.ts';
+import type {
+  EpcOccupancyClass,
+  EpcOwnershipType,
+} from '../../services/permitwise/epcComplianceScreener.ts';
 import type {
   LiquorLicenceType,
   LiquorVenueSubtype,
@@ -150,11 +155,13 @@ export function parseSingleParcelWebhookPayload(
   const suburb = String(rawBody.custom_str2 ?? rawBody.suburb ?? 'Cape Town').trim() || 'Cape Town';
   const rawProfile = String(rawBody.custom_str3 ?? rawBody.profile ?? 'TIER_1_FACTUAL').trim();
   const profile: DossierProfile =
-    rawProfile === 'TIER_3_LIQUOR_SITING'
-      ? 'TIER_3_LIQUOR_SITING'
-      : rawProfile === 'TIER_2_FEASIBILITY'
-        ? 'TIER_2_FEASIBILITY'
-        : 'TIER_1_FACTUAL';
+    rawProfile === 'EPC_COMPLIANCE_PACK'
+      ? 'EPC_COMPLIANCE_PACK'
+      : rawProfile === 'TIER_3_LIQUOR_SITING'
+        ? 'TIER_3_LIQUOR_SITING'
+        : rawProfile === 'TIER_2_FEASIBILITY'
+          ? 'TIER_2_FEASIBILITY'
+          : 'TIER_1_FACTUAL';
   const rawSg26 = String(rawBody.custom_str4 ?? rawBody.sg26 ?? '').trim();
   const sg26 = rawSg26 || undefined;
   const rawUid = String(rawBody.custom_str5 ?? rawBody.uid ?? '').trim();
@@ -297,7 +304,7 @@ export async function fulfillSingleParcelWebhookPayment(
 
     let resolvedMetadata: Record<string, unknown> | undefined = parsed.metadata;
     if (
-      parsed.profile === 'TIER_3_LIQUOR_SITING' &&
+      (parsed.profile === 'TIER_3_LIQUOR_SITING' || parsed.profile === 'EPC_COMPLIANCE_PACK') &&
       !resolvedMetadata &&
       parsed.sessionId &&
       deps.db
@@ -344,6 +351,36 @@ export async function fulfillSingleParcelWebhookPayment(
           }
         : undefined;
 
+    const epcConfig: EpcDossierFulfillmentConfig | undefined =
+      parsed.profile === 'EPC_COMPLIANCE_PACK'
+        ? {
+            occupancyClass:
+              resolvedMetadata?.occupancyClass === 'A1' ||
+              resolvedMetadata?.occupancyClass === 'A2' ||
+              resolvedMetadata?.occupancyClass === 'A3' ||
+              resolvedMetadata?.occupancyClass === 'G1'
+                ? (resolvedMetadata.occupancyClass as EpcOccupancyClass)
+                : undefined,
+            ownershipType:
+              resolvedMetadata?.ownershipType === 'public' ||
+              resolvedMetadata?.ownershipType === 'private'
+                ? (resolvedMetadata.ownershipType as EpcOwnershipType)
+                : undefined,
+            netFloorAreaM2:
+              typeof resolvedMetadata?.netFloorAreaM2 === 'number' &&
+              Number.isFinite(resolvedMetadata.netFloorAreaM2) &&
+              resolvedMetadata.netFloorAreaM2 > 0
+                ? resolvedMetadata.netFloorAreaM2
+                : undefined,
+            annualElectricityKwh:
+              typeof resolvedMetadata?.annualElectricityKwh === 'number' &&
+              Number.isFinite(resolvedMetadata.annualElectricityKwh) &&
+              resolvedMetadata.annualElectricityKwh > 0
+                ? resolvedMetadata.annualElectricityKwh
+                : undefined,
+          }
+        : undefined;
+
     const sealStore = new ReportSealStore({ db: deps.db });
     const fulfillDossier = deps.fulfillDossier ?? fulfillAndStoreSealedDossier;
     const fulfilled = await withTimeout(
@@ -360,6 +397,7 @@ export async function fulfillSingleParcelWebhookPayment(
           tenantId: parsed.uid ? `tenant_${parsed.uid}` : 'public',
           generatedByUserId: parsed.uid,
           ...(liquorConfig ? { liquorConfig } : {}),
+          ...(epcConfig ? { epcConfig } : {}),
         },
         { sealStore, blobStore: deps.blobStore }
       ),
