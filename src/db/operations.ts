@@ -39,6 +39,9 @@
  *   - Phase C (Task 1): getPropertyNotes/getFieldObservations/getPropertyLeads
  *     take a required RequesterScope third arg and filter SQL + Firestore
  *     return paths by owner uid (super_admin bypass); catch->[] unchanged.
+ *   - 2027-01-01: Added cached non-superuser `location_geog` column availability
+ *     probe (`detectLocationGeogAvailable` / `resetLocationGeogCacheForTests`) and
+ *     Haversine degradation in `searchWorkspaceRecords` for non-PostGIS/unmigrated DBs.
  *
  * AI AGENT NOTES:
  *   - Keep fallback paths in sync with SQL behavior.
@@ -618,6 +621,7 @@ export interface WorkspaceSearchSqlOptions {
   center?: [number, number];
   radiusMeters?: number;
   limit: number;
+  useLocationGeog?: boolean;
 }
 
 export const FIRESTORE_FALLBACK_COLLECTION_LIMIT = 150;
@@ -773,8 +777,13 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
     Number.isFinite(opts.center[0]) &&
     Number.isFinite(opts.center[1]);
   const hasRadius = Boolean(hasCenter && typeof opts.radiusMeters === 'number' && opts.radiusMeters > 0);
+  const useLocationGeog = opts.useLocationGeog ?? true;
   const centerWkt = hasCenter ? `SRID=4326;POINT(${opts.center![0]} ${opts.center![1]})` : null;
   const safeLimit = opts.limit;
+  const spatialFetchLimit =
+    hasRadius && !useLocationGeog
+      ? Math.min(Math.max(safeLimit * 10, 50), FIRESTORE_FALLBACK_COLLECTION_LIMIT)
+      : safeLimit;
 
   // 1. property_notes branch (uses search_tsv GIN + active/functional B-tree indexes)
   const noteConditions: SQL[] = [sql`pn.is_archived = false`];
@@ -801,11 +810,14 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
   if (hasTargetProperty) {
     obsConditions.push(sql`lower(fo.property_id) = ${normalizedPropertyId}`);
   }
-  if (hasRadius && centerWkt) {
+  if (hasRadius && centerWkt && useLocationGeog) {
     obsConditions.push(sql`fo.location_geog IS NOT NULL`);
     obsConditions.push(
       sql`ST_DWithin(fo.location_geog, ST_GeogFromText(${centerWkt}), ${opts.radiusMeters!}::double precision)`
     );
+  } else if (hasRadius && !useLocationGeog) {
+    obsConditions.push(sql`fo.lat IS NOT NULL`);
+    obsConditions.push(sql`fo.lng IS NOT NULL`);
   }
   if (hasQuery && !hasTargetProperty && !hasRadius) {
     obsConditions.push(sql`fo.search_tsv @@ websearch_to_tsquery('english', ${opts.queryText})`);
@@ -818,7 +830,7 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
     : sql`0`;
   const obsBoostExpr = hasTargetProperty ? sql` + 0.5` : sql``;
   const obsDistanceExpr =
-    hasCenter && centerWkt
+    hasCenter && centerWkt && useLocationGeog
       ? sql`CASE WHEN fo.location_geog IS NOT NULL THEN ST_Distance(fo.location_geog, ST_GeogFromText(${centerWkt})) ELSE NULL END`
       : sql`NULL::double precision`;
 
@@ -831,11 +843,14 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
   if (hasTargetProperty) {
     inspConditions.push(sql`lower(fi.parcel_id) = ${normalizedPropertyId}`);
   }
-  if (hasRadius && centerWkt) {
+  if (hasRadius && centerWkt && useLocationGeog) {
     inspConditions.push(sql`fi.location_geog IS NOT NULL`);
     inspConditions.push(
       sql`ST_DWithin(fi.location_geog, ST_GeogFromText(${centerWkt}), ${opts.radiusMeters!}::double precision)`
     );
+  } else if (hasRadius && !useLocationGeog) {
+    inspConditions.push(sql`fi.lat IS NOT NULL`);
+    inspConditions.push(sql`fi.lng IS NOT NULL`);
   }
   if (hasQuery && !hasTargetProperty && !hasRadius) {
     inspConditions.push(sql`fi.search_tsv @@ websearch_to_tsquery('english', ${opts.queryText})`);
@@ -848,7 +863,7 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
     : sql`0`;
   const inspBoostExpr = hasTargetProperty ? sql` + 0.5` : sql``;
   const inspDistanceExpr =
-    hasCenter && centerWkt
+    hasCenter && centerWkt && useLocationGeog
       ? sql`CASE WHEN fi.location_geog IS NOT NULL THEN ST_Distance(fi.location_geog, ST_GeogFromText(${centerWkt})) ELSE NULL END`
       : sql`NULL::double precision`;
 
@@ -900,7 +915,7 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
         INNER JOIN public.users u ON u.id = fo.user_id
         WHERE ${sql.join(obsConditions, sql` AND `)}
         ORDER BY score DESC, fo.created_at DESC
-        LIMIT ${safeLimit}
+        LIMIT ${spatialFetchLimit}
       )
       UNION ALL
       (
@@ -923,11 +938,11 @@ export function buildWorkspaceSearchSql(opts: WorkspaceSearchSqlOptions): SQL {
         FROM public.field_inspections fi
         WHERE ${sql.join(inspConditions, sql` AND `)}
         ORDER BY score DESC, fi.created_at DESC
-        LIMIT ${safeLimit}
+        LIMIT ${spatialFetchLimit}
       )
     ) AS unified_workspace_records
     ORDER BY score DESC, "createdAt" DESC
-    LIMIT ${safeLimit}
+    LIMIT ${spatialFetchLimit}
   `;
 }
 
@@ -941,10 +956,57 @@ export interface WorkspaceSearchSqlDeps {
   checkSqlActive?: () => Promise<boolean>;
   runTransaction?: <T>(fn: (tx: { execute: (query: any) => Promise<{ rows?: unknown[] }> }) => Promise<T>) => Promise<T>;
   searchTsvSupport?: WorkspaceSearchTsvSupport;
+  hasLocationGeog?: () => Promise<boolean>;
+}
+
+let cachedLocationGeogAvailable: boolean | null = null;
+
+export function resetLocationGeogCacheForTests(): void {
+  cachedLocationGeogAvailable = null;
 }
 
 export function resetWorkspaceSearchTsvCacheForTests(): void {
   // No-op: buildWorkspaceSearchSql always targets stored search_tsv GIN columns.
+}
+
+/**
+ * Checks once whether stored PostGIS `location_geog` columns exist on both
+ * `public.field_observations` and `public.field_inspections` and caches the
+ * result. Requires zero superuser privileges and never invokes `CREATE EXTENSION`.
+ */
+export async function detectLocationGeogAvailable(
+  executeSql: (query: SQL) => Promise<{ rows?: unknown[] }> = (q) =>
+    sqlDb.execute(q) as Promise<{ rows?: unknown[] }>
+): Promise<boolean> {
+  if (cachedLocationGeogAvailable !== null) {
+    return cachedLocationGeogAvailable;
+  }
+  try {
+    const res = await executeSql(sql`
+      SELECT (
+        EXISTS (
+          SELECT 1
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'field_observations'
+            AND column_name = 'location_geog'
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'field_inspections'
+            AND column_name = 'location_geog'
+        )
+      ) AS available
+    `);
+    const firstRow = (res.rows ?? [])[0] as Record<string, unknown> | undefined;
+    const available = Boolean(firstRow?.available);
+    cachedLocationGeogAvailable = available;
+    return available;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1003,6 +1065,12 @@ export async function searchWorkspaceRecords(
           await tx.execute(sql`SELECT set_config('app.tenant_id', ${tenantId}, true)`);
         }
 
+        const useLocationGeog = hasCenter
+          ? sqlDeps?.hasLocationGeog
+            ? await sqlDeps.hasLocationGeog()
+            : await detectLocationGeogAvailable((q) => tx.execute(q))
+          : false;
+
         const unifiedQuery = buildWorkspaceSearchSql({
           queryText,
           targetPropertyId,
@@ -1012,6 +1080,7 @@ export async function searchWorkspaceRecords(
           center: hasCenter ? params.center : undefined,
           radiusMeters,
           limit: safeLimit,
+          useLocationGeog,
         });
 
         const unifiedRows = await tx.execute(unifiedQuery);
@@ -1032,6 +1101,17 @@ export async function searchWorkspaceRecords(
               createdAt: row.createdAt ? String(row.createdAt) : null,
             });
           } else if (recordType === 'field_observation') {
+            const lat = parseOptionalCoord(row.lat, -90, 90);
+            const lng = parseOptionalCoord(row.lng, -180, 180);
+            let distanceMeters = row.distanceMeters != null ? Number(row.distanceMeters) : null;
+            if (hasCenter && !useLocationGeog) {
+              if (lat !== null && lng !== null) {
+                distanceMeters = haversineMeters(params.center!, [lng, lat]);
+              }
+              if (radiusMeters !== undefined && (distanceMeters === null || distanceMeters > radiusMeters)) {
+                continue;
+              }
+            }
             results.push({
               id: String(row.id ?? ''),
               recordType: 'field_observation',
@@ -1041,13 +1121,24 @@ export async function searchWorkspaceRecords(
               title: `Field Observation (Risk: ${String(row.riskRating ?? 'unspecified')})`,
               excerpt: String(row.excerpt ?? ''),
               riskRating: row.riskRating ? String(row.riskRating) : null,
-              lat: parseOptionalCoord(row.lat, -90, 90),
-              lng: parseOptionalCoord(row.lng, -180, 180),
-              distanceMeters: row.distanceMeters != null ? Number(row.distanceMeters) : null,
+              lat,
+              lng,
+              distanceMeters,
               score: Number(row.score ?? 0),
               createdAt: row.createdAt ? String(row.createdAt) : null,
             });
           } else {
+            const lat = parseOptionalCoord(row.lat, -90, 90);
+            const lng = parseOptionalCoord(row.lng, -180, 180);
+            let distanceMeters = row.distanceMeters != null ? Number(row.distanceMeters) : null;
+            if (hasCenter && !useLocationGeog) {
+              if (lat !== null && lng !== null) {
+                distanceMeters = haversineMeters(params.center!, [lng, lat]);
+              }
+              if (radiusMeters !== undefined && (distanceMeters === null || distanceMeters > radiusMeters)) {
+                continue;
+              }
+            }
             results.push({
               id: String(row.id ?? ''),
               recordType: 'field_inspection',
@@ -1058,9 +1149,9 @@ export async function searchWorkspaceRecords(
               excerpt: String(row.excerpt ?? ''),
               observedLandUse: row.observedLandUse ? String(row.observedLandUse) : null,
               buildingCondition: row.buildingCondition ? String(row.buildingCondition) : null,
-              lat: parseOptionalCoord(row.lat, -90, 90),
-              lng: parseOptionalCoord(row.lng, -180, 180),
-              distanceMeters: row.distanceMeters != null ? Number(row.distanceMeters) : null,
+              lat,
+              lng,
+              distanceMeters,
               score: Number(row.score ?? 0),
               createdAt: row.createdAt ? String(row.createdAt) : null,
             });
@@ -1068,7 +1159,13 @@ export async function searchWorkspaceRecords(
         }
 
         return applyRequesterScope(results, scope)
-          .sort((a, b) => b.score - a.score)
+          .sort((a, b) => {
+            if (b.score !== a.score) return b.score - a.score;
+            if (typeof a.distanceMeters === 'number' && typeof b.distanceMeters === 'number') {
+              return a.distanceMeters - b.distanceMeters;
+            }
+            return 0;
+          })
           .slice(0, safeLimit);
       });
 
