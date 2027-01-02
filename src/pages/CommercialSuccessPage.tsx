@@ -82,6 +82,7 @@ import {
   DOSSIER_TIERS,
   type DossierProfile,
 } from '@/components/commercial/DossierTierComparisonTable';
+import { parseDossierProfile } from '@/services/commercial/dossierCatalog';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 import { formatZar } from '@/utils/formatters';
@@ -91,12 +92,6 @@ const CommercialSnapshotCheckoutModal = lazy(() =>
     default: m.CommercialSnapshotCheckoutModal,
   }))
 );
-
-function parseDossierProfile(raw: unknown): DossierProfile {
-  return raw === 'TIER_3_LIQUOR_SITING' || raw === 'TIER_2_FEASIBILITY' || raw === 'TIER_1_FACTUAL'
-    ? raw
-    : 'TIER_1_FACTUAL';
-}
 
 interface OrderEntitlement {
   sealId: string;
@@ -315,7 +310,7 @@ export const CommercialSuccessPage: React.FC = () => {
   const [checkoutContext, setCheckoutContext] = useState<OrderCheckoutContext>({
     erfNumber: queryErfNumber,
     suburb: querySuburb,
-    profile: parseDossierProfile(rawQueryProfile),
+    profile: parseDossierProfile(rawQueryProfile) ?? 'TIER_1_FACTUAL',
     hasExplicitProfile: Boolean(rawQueryProfile),
   });
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -398,10 +393,7 @@ export const CommercialSuccessPage: React.FC = () => {
             erfNumber: data.erfNumber,
             suburb: data.suburb,
             sg26: typeof data.sg26 === 'string' ? data.sg26 : undefined,
-            profile:
-              data.profile === 'TIER_1_FACTUAL' || data.profile === 'TIER_2_FEASIBILITY'
-                ? data.profile
-                : undefined,
+            profile: parseDossierProfile(data.profile),
           });
           setStatus('ready');
         } else if (data?.status === 'FAILED' || data?.status === 'CANCELLED') {
@@ -412,7 +404,7 @@ export const CommercialSuccessPage: React.FC = () => {
           setCheckoutContext({
             erfNumber: apiErf || queryErfNumber,
             suburb: apiSuburb || querySuburb,
-            profile: parseDossierProfile(rawProfile),
+            profile: parseDossierProfile(rawProfile) ?? 'TIER_1_FACTUAL',
             hasExplicitProfile: Boolean(rawProfile),
           });
           setStatus(data.status === 'CANCELLED' ? 'cancelled' : 'failed');

@@ -134,6 +134,21 @@ describe('PurchasedDossiersTab + usePurchasedDossiers', () => {
         upgradePriceZar: 251,
         priorPaidAmountZar: 199,
       },
+      {
+        orderId: 'ord-t3-liquor',
+        sealId: 'seal-t3-liquor',
+        shortCode: 'CW-WCLA0550',
+        erfNumber: '3099',
+        suburb: 'Green Point',
+        sg26: 'C01600070000309900000',
+        profile: 'TIER_3_LIQUOR_SITING',
+        amountZar: 550,
+        paidAt: '2026-12-26T10:00:00.000Z',
+        expiresAt: '2026-12-27T10:00:00.000Z',
+        canUpgradeToTier2: false,
+        upgradePriceZar: null,
+        priorPaidAmountZar: 0,
+      },
     ];
 
     const calls: Array<{ url: string; method: string }> = [];
@@ -172,16 +187,24 @@ describe('PurchasedDossiersTab + usePurchasedDossiers', () => {
 
     await withDossiersDom(mockFetch, async ({ container }) => {
       const cards = container.querySelectorAll('[data-testid^="dossier-card-"]');
-      assert.strictEqual(cards.length, 2, 'must render both purchased dossiers');
+      assert.strictEqual(cards.length, 3, 'must render all three purchased dossiers');
 
       // Verify /verify/:sealId links exist
       assert.ok(container.querySelector('a[href="/verify/seal-t2-newest"]'));
       assert.ok(container.querySelector('a[href="/verify/seal-t1-expired"]'));
+      assert.ok(container.querySelector('a[href="/verify/seal-t3-liquor"]'));
 
       // Verify Upgrade to Tier 2 (R251) appears ONLY on the eligible Tier 1 card
+      // and each profile renders its canonical badge label
       const t2Card = container.querySelector('[data-testid="dossier-card-seal-t2-newest"]')!;
       const t1Card = container.querySelector('[data-testid="dossier-card-seal-t1-expired"]')!;
+      const t3Card = container.querySelector('[data-testid="dossier-card-seal-t3-liquor"]')!;
+      assert.match(t2Card.textContent || '', /Tier 2 Feasibility/);
+      assert.match(t1Card.textContent || '', /Tier 1 Factual/);
+      assert.match(t3Card.textContent || '', /WCLA Liquor Siting/);
+      assert.doesNotMatch(t3Card.textContent || '', /Tier 1 Factual/);
       assert.doesNotMatch(t2Card.textContent || '', /Upgrade to Tier 2/i);
+      assert.doesNotMatch(t3Card.textContent || '', /Upgrade to Tier 2/i);
       assert.match(t1Card.textContent || '', /Upgrade to Tier 2 \(R251\)/);
 
       // Click Download PDF on the expired (>24h) Tier 1 dossier

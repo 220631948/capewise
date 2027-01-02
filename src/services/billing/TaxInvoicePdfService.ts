@@ -49,6 +49,7 @@ import {
   type PdfDrawRecord,
 } from '../pdf/pdfDocumentEngine.ts';
 import { PLAN_CATALOG, calculateVatBreakdownZar } from './planCatalog.ts';
+import { resolveDossierSku } from '../commercial/dossierCatalog.ts';
 import type { PaymentTransactionRecord } from './types.ts';
 
 export const SUPPLIER_VAT_NOT_CONFIGURED_CODE = 'SUPPLIER_VAT_NOT_CONFIGURED';
@@ -261,10 +262,7 @@ export function buildCommercialOrderTaxInvoiceInput(params: {
 }): TaxInvoiceDocumentInput {
   const { order, supplier } = params;
   const vat = calculateVatBreakdownZar(order.amountZar);
-  const profileLabel =
-    order.profile === 'TIER_2_FEASIBILITY'
-      ? 'CapeWise Feasibility Dossier (Tier 2)'
-      : 'CapeWise Factual Snapshot Dossier (Tier 1)';
+  const profileLabel = resolveDossierSku(order.profile).invoiceLineItemLabel;
   const parcelContext = [
     order.erfNumber ? `Erf ${order.erfNumber}` : '',
     order.suburb || '',

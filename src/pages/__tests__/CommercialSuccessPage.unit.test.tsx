@@ -538,6 +538,34 @@ describe('CommercialSuccessPage', () => {
         'TIER_2_FEASIBILITY order must hide Upgrade to Tier 2 button'
       );
     });
+
+    const tier3Fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          status: 'PAID',
+          sealId: 'seal-tier3-demo',
+          shortCode: 'CW-TIER3001',
+          entitlementToken: 'sample-download-claim-value',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          sg26: 'C01600070000102900000',
+          profile: 'TIER_3_LIQUOR_SITING',
+          amountZar: 550,
+          subtotalZar: 478.26,
+          vatZar: 71.74,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )) as typeof fetch;
+
+    await withSuccessPageDom('/commercial/success?session_id=order-t3-1', tier3Fetch, async ({ container }) => {
+      const upgradeBtn = container.querySelector('[data-testid="success-upgrade-tier2-button"]');
+      assert.strictEqual(
+        upgradeBtn,
+        null,
+        'TIER_3_LIQUOR_SITING order must hide Upgrade to Tier 2 button'
+      );
+      assert.match(container.textContent || '', /550/);
+    });
   });
 
   it('renders VAT summary and Download Tax Invoice (PDF) button for PAID orders and fetches invoice PDF', async () => {

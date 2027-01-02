@@ -60,6 +60,19 @@ import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useOptionalAuth } from '@/contexts/AuthContext';
 import type { PurchasedDossierItem } from '@/hooks/usePurchasedDossiers';
+import {
+  resolveDossierSku,
+  type DossierProfile,
+} from '@/services/commercial/dossierCatalog';
+
+const DOSSIER_BADGE_CLASSES: Record<DossierProfile, string> = {
+  TIER_1_FACTUAL:
+    'inline-flex items-center gap-1 rounded-full border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 text-[11px] font-semibold text-primary-700 dark:text-primary-300 shrink-0',
+  TIER_2_FEASIBILITY:
+    'inline-flex items-center gap-1 rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-1 text-[11px] font-semibold text-state-success shrink-0',
+  TIER_3_LIQUOR_SITING:
+    'inline-flex items-center gap-1 rounded-full border border-state-warning-border bg-state-warning-bg px-2.5 py-1 text-[11px] font-semibold text-state-warning shrink-0',
+};
 
 const CommercialSnapshotCheckoutModal = lazy(() =>
   import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
@@ -171,7 +184,7 @@ export const PurchasedDossiersTab: React.FC<PurchasedDossiersTabProps> = ({
       >
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="purchased-dossiers-list">
           {dossiers.map((dossier) => {
-            const isTier2 = dossier.profile === 'TIER_2_FEASIBILITY';
+            const sku = resolveDossierSku(dossier.profile);
             const isDownloading = downloadingSealId === dossier.sealId;
             const upgradeDelta = dossier.upgradePriceZar ?? 251;
 
@@ -192,15 +205,9 @@ export const PurchasedDossiersTab: React.FC<PurchasedDossiersTabProps> = ({
                         Purchased {formatPaidDate(dossier.paidAt)} · Paid R{dossier.amountZar}
                       </p>
                     </div>
-                    <span
-                      className={
-                        isTier2
-                          ? 'inline-flex items-center gap-1 rounded-full border border-state-success/30 bg-state-success/10 px-2.5 py-1 text-[11px] font-semibold text-state-success shrink-0'
-                          : 'inline-flex items-center gap-1 rounded-full border border-primary-500/30 bg-primary-500/10 px-2.5 py-1 text-[11px] font-semibold text-primary-700 dark:text-primary-300 shrink-0'
-                      }
-                    >
+                    <span className={DOSSIER_BADGE_CLASSES[sku.id]}>
                       <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      {isTier2 ? 'Tier 2 Feasibility' : 'Tier 1 Factual'}
+                      {sku.libraryBadgeLabel}
                     </span>
                   </div>
 

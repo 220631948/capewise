@@ -47,6 +47,7 @@ import {
   TaxInvoicePdfService,
   sanitizeInvoiceFilename,
 } from '../../services/billing/TaxInvoicePdfService.ts';
+import { resolveDossierSku } from '../../services/commercial/dossierCatalog.ts';
 import type { PaymentTransactionRecord } from '../../services/billing/types.ts';
 
 export interface TaxInvoiceFirestoreLike {
@@ -319,7 +320,7 @@ export function createCommercialOrderInvoicePdfHandler(
       }
 
       const rawAmount = Number(txData.amountZar);
-      const fallbackAmount = txData.profile === 'TIER_2_FEASIBILITY' ? 450 : 199;
+      const fallbackAmount = resolveDossierSku(txData.profile).basePriceZar;
       const amountZar =
         Number.isFinite(rawAmount) && rawAmount > 0 ? rawAmount : fallbackAmount;
 

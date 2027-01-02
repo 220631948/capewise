@@ -368,4 +368,52 @@ describe('GET /api/commercial/orders/:reference/invoice.pdf', () => {
     assert.equal(state.statusCode, 503);
     assert.equal(state.jsonBody?.code, 'SUPPLIER_VAT_NOT_CONFIGURED');
   });
+
+  it('resolves canonical R550 fallback amount for TIER_3_LIQUOR_SITING when amountZar is absent', async () => {
+    const liquorSeed = {
+      commercial_transactions: {
+        ord_liquor_1: {
+          orderId: 'ord_liquor_1',
+          pspReference: 'pf_liquor_1',
+          sessionId: 'pf_ord_liquor0123456789abcdef01234567',
+          status: 'PAID',
+          sealId: 'seal_liquor_550',
+          shortCode: 'CW-LIQ550',
+          buyerEmail: 'buyer@wcla-firm.co.za',
+          erfNumber: '1029',
+          suburb: 'Sea Point',
+          profile: 'TIER_3_LIQUOR_SITING',
+          paidAt: '2026-12-22T12:00:00.000Z',
+        },
+      },
+    };
+
+    const handler = createCommercialOrderInvoicePdfHandler({
+      getDb: () => createFakeDb(liquorSeed),
+      getPaymentGateway: () => ({
+        verifyEntitlementToken: () => ({
+          valid: true,
+          sealId: 'seal_liquor_550',
+          buyerEmail: 'buyer@wcla-firm.co.za',
+        }),
+      }),
+      planningError: (res, err) => res.status(500).json({ error: String(err) }),
+      env: TEST_ENV,
+    });
+
+    const { res, state } = createMockRes();
+    await handler(
+      {
+        params: { reference: 'pf_ord_liquor0123456789abcdef01234567' },
+        query: { token: 'valid.liquor.token' },
+      } as unknown as Request,
+      res,
+      () => {}
+    );
+
+    assert.equal(state.statusCode, 200);
+    assert.equal(state.headers['content-type'], 'application/pdf');
+    assert.ok(state.rawBody);
+    assert.equal(state.rawBody.slice(0, 5).toString('ascii'), '%PDF-');
+  });
 });
