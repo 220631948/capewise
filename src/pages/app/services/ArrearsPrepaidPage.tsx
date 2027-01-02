@@ -58,6 +58,9 @@
  * - 2026-12-30: Migrated charts to ThemedChartFrame / ThemedChartTooltip,
  *   flattened ArrearsBucketSeries rows for Recharts stacked bars, fixed
  *   tabular-nums typos, compact inline badges, and plain provenance copy.
+ * - 2026-12-31: Added accessible recovery links (>=44px targets) inside
+ *   RightsWithheldPanel pointing to Municipal Billing, Valuation Services,
+ *   and Data Catalog for direct visitors while datasets remain withheld.
  *
  * AI AGENT NOTES:
  * - Authenticated route (guard 'auth'); no surface-950 anywhere

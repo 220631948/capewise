@@ -56,7 +56,7 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
 import express from 'express';
 import AdmZip from 'adm-zip';
 import sharp from 'sharp';
-import { createSurveyRouter } from './surveyRoutes.ts';
+import { cleanupExpiredSurveyPhotos, createSurveyRouter } from './surveyRoutes.ts';
 import {
   getInspectionPhotosByInspectionId,
   insertFieldInspections,
@@ -1902,6 +1902,107 @@ describe('Survey photo EXIF sanitization, Azure Blob Storage, rollback & audited
       () => assertSurveyTenantBlobPath(TENANT_A, `tenants/${TENANT_B}/survey/a.jpg`),
       /Forbidden blob path/
     );
+  });
+
+  it('removes expired survey photo DB records, Azure blobs, and legacy local files during retention cleanup while preserving newer items', async () => {
+    const retentionTenant = 'tenant_photo_retention_test';
+    const retentionDir = path.join(process.cwd(), 'uploads', 'survey', retentionTenant);
+    await fs.promises.rm(retentionDir, { recursive: true, force: true });
+    await fs.promises.mkdir(retentionDir, { recursive: true });
+
+    try {
+      const now = new Date('2026-12-31T12:00:00Z');
+      const oldDate = new Date(now.getTime() - 120 * 24 * 60 * 60 * 1000); // 120 days old
+      const freshDate = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000); // 5 days old
+
+      const inspId = crypto.randomUUID();
+      const oldLocalPhotoId = crypto.randomUUID();
+      const oldBlobPhotoId = crypto.randomUUID();
+      const freshPhotoId = crypto.randomUUID();
+      const oldFileName = `${oldLocalPhotoId}.jpg`;
+      const freshFileName = `${freshPhotoId}.jpg`;
+      const orphanOldFileName = `orphan-${crypto.randomUUID()}.jpg`;
+
+      const oldFilePath = path.join(retentionDir, oldFileName);
+      const freshFilePath = path.join(retentionDir, freshFileName);
+      const orphanOldFilePath = path.join(retentionDir, orphanOldFileName);
+
+      const sampleJpeg = await createValidJpegBuffer();
+      const sampleSha = crypto.createHash('sha256').update(sampleJpeg).digest('hex');
+      await fs.promises.writeFile(oldFilePath, sampleJpeg);
+      await fs.promises.writeFile(freshFilePath, sampleJpeg);
+      await fs.promises.writeFile(orphanOldFilePath, sampleJpeg);
+
+      await fs.promises.utimes(oldFilePath, oldDate, oldDate);
+      await fs.promises.utimes(freshFilePath, freshDate, freshDate);
+      await fs.promises.utimes(orphanOldFilePath, oldDate, oldDate);
+
+      const blobStore = new InMemorySurveyPhotoBlobStore();
+      const oldBlobPath = await blobStore.uploadPhoto(retentionTenant, oldBlobPhotoId, sampleJpeg, {
+        sha256Hash: sampleSha,
+        inspectionId: inspId,
+      });
+
+      await insertFieldInspections([
+        {
+          id: inspId,
+          batchId: crypto.randomUUID(),
+          tenantId: retentionTenant,
+          parcelId: 'PARCEL_RETENTION_001',
+          surveyorUserId: 'surveyor_retention',
+          accessStatus: 'full_access',
+          lat: '-33.9270',
+          lng: '18.4270',
+        },
+      ]);
+
+      await insertInspectionPhotos(
+        [
+          {
+            id: oldLocalPhotoId,
+            inspectionId: inspId,
+            blobPath: `/uploads/survey/${retentionTenant}/${oldFileName}`,
+            sha256Hash: sampleSha,
+            createdAt: oldDate,
+          },
+          {
+            id: oldBlobPhotoId,
+            inspectionId: inspId,
+            blobPath: oldBlobPath,
+            sha256Hash: sampleSha,
+            createdAt: oldDate,
+          },
+          {
+            id: freshPhotoId,
+            inspectionId: inspId,
+            blobPath: `/uploads/survey/${retentionTenant}/${freshFileName}`,
+            sha256Hash: sampleSha,
+            createdAt: freshDate,
+          },
+        ],
+        retentionTenant
+      );
+
+      const result = await cleanupExpiredSurveyPhotos({
+        retentionDays: 90,
+        tenantId: retentionTenant,
+        now,
+        photoBlobStore: blobStore,
+      });
+
+      assert.equal(result.deletedDbRecords, 2);
+      assert.deepEqual(result.removedBlobs, [oldBlobPath]);
+      assert.equal(blobStore.has(oldBlobPath), false, 'Expired Azure blob must be deleted');
+      assert.equal(fs.existsSync(oldFilePath), false, 'Expired DB-tracked local photo must be unlinked');
+      assert.equal(fs.existsSync(orphanOldFilePath), false, 'Expired orphaned local photo must be unlinked');
+      assert.equal(fs.existsSync(freshFilePath), true, 'Newer photo within retention window must be preserved');
+
+      const remainingPhotos = await getInspectionPhotosByInspectionId(inspId, retentionTenant);
+      assert.equal(remainingPhotos.length, 1);
+      assert.equal(remainingPhotos[0].id, freshPhotoId);
+    } finally {
+      await fs.promises.rm(retentionDir, { recursive: true, force: true });
+    }
   });
 });
 
