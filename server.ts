@@ -414,6 +414,12 @@ import {
   type FirestoreDbLike,
 } from './src/server/routes/accountRoutes.ts';
 import {
+  createUpdateMemberRoleHandler,
+  type CustomRoleRecord,
+  type MemberAuthRecord,
+  type MemberFirestoreRecord,
+} from './src/server/routes/memberRoleRoutes.ts';
+import {
   createRequireAuthOrApiKey,
   extractApiKey,
   isApiKeyToken,
@@ -10226,6 +10232,72 @@ async function startServer() {
       sendSafeError(res, err, { message: 'Failed to update user permissions' });
     }
   });
+
+  app.patch(
+    '/api/tenants/members/:uid/role',
+    requireAuth(),
+    createUpdateMemberRoleHandler({
+      isInitialized: () => Boolean(getAdminApp() && getDb() && getAdminAuth()),
+      getAuthUser: async (uid: string): Promise<MemberAuthRecord | null> => {
+        try {
+          const userRecord = await getAdminAuth()!.getUser(uid);
+          return {
+            uid: userRecord.uid,
+            email: userRecord.email,
+            customClaims: userRecord.customClaims as MemberAuthRecord['customClaims'],
+          };
+        } catch (err: unknown) {
+          if ((err as { code?: string })?.code === 'auth/user-not-found') {
+            return null;
+          }
+          throw err;
+        }
+      },
+      setCustomUserClaims: async (uid: string, claims: Record<string, unknown>) => {
+        await getAdminAuth()!.setCustomUserClaims(uid, claims);
+      },
+      getUserDoc: async (uid: string): Promise<MemberFirestoreRecord | null> => {
+        const snap = await getDb()!.collection('users').doc(uid).get();
+        if (!snap.exists) return null;
+        return { uid: snap.id, ...(snap.data() ?? {}) };
+      },
+      listTenantUsers: async (tenantId: string): Promise<MemberFirestoreRecord[]> => {
+        const snap = await getDb()!.collection('users').where('tenantId', '==', tenantId).get();
+        return snap.docs.map((docSnap) => ({ uid: docSnap.id, ...(docSnap.data() ?? {}) }));
+      },
+      getTenantCustomRole: async (tenantId: string, roleId: string): Promise<CustomRoleRecord | null> => {
+        const snap = await getDb()!
+          .collection('tenants')
+          .doc(tenantId)
+          .collection('roles')
+          .doc(roleId)
+          .get();
+        if (!snap.exists) return null;
+        const data = snap.data() ?? {};
+        return {
+          id: snap.id,
+          name: typeof data.name === 'string' ? data.name : undefined,
+          isSystem: data.isSystem === true,
+          status: typeof data.status === 'string' ? data.status : undefined,
+          active: typeof data.active === 'boolean' ? data.active : undefined,
+          permissions: Array.isArray(data.permissions) ? data.permissions : undefined,
+        };
+      },
+      updateUserDocuments: async (
+        uid: string,
+        userUpdate: Record<string, unknown>,
+        profileUpdate: Record<string, unknown>
+      ) => {
+        const db = getDb()!;
+        const batch = db.batch();
+        batch.set(db.collection('users').doc(uid), userUpdate, { merge: true });
+        batch.set(db.collection('user_profiles').doc(uid), profileUpdate, { merge: true });
+        await batch.commit();
+      },
+      logAuditEvent: async (input) => getAuditLogService().logEvent(input),
+      serverTimestamp: () => FieldValue.serverTimestamp(),
+    })
+  );
 
   const writeImpersonationLog = async (entry: ImpersonationLogEntry) => {
     const db = getDb()!;

@@ -371,7 +371,7 @@ describe('TenantUsersPage RBAC behavior', () => {
     { uid: 'member-2', fullName: 'Jane Analyst', email: 'jane@org.test', role: 'standard_user', tenantId: 'tenant-1' },
   ];
 
-  it('shows roles link, invite controls, View As, and read-only notice for tenant_admin without Edit or Delete member buttons', async () => {
+  it('shows roles link, invite controls, View As, and Edit (without Delete) for tenant_admin', async () => {
     const { TenantUsersPage } = await import('@/pages/app/TenantUsersPage');
 
     await withRbacDom(
@@ -388,12 +388,12 @@ describe('TenantUsersPage RBAC behavior', () => {
         const text = container.textContent ?? '';
         assert.match(text, /Define Roles & Access Models/, 'tenant_admin must see /app/roles link');
         assert.match(text, /Invite Member/, 'tenant_admin must see Invite Member button');
-        assert.match(text, /Member Role Changes Restricted/, 'tenant_admin must see inline read-only notice');
+        assert.doesNotMatch(text, /Member Role Changes Restricted/, 'tenant_admin must not see stale read-only role notice');
 
         const buttons = Array.from(container.querySelectorAll('button'));
         const buttonTexts = buttons.map((b) => b.textContent?.trim() ?? '');
         assert.ok(buttonTexts.some((t) => t.startsWith('View As')), 'tenant_admin keeps View As button');
-        assert.equal(buttonTexts.some((t) => t.startsWith('Edit')), false, 'tenant_admin must not see member Edit button');
+        assert.ok(buttonTexts.some((t) => t.startsWith('Edit')), 'tenant_admin must see member Edit button for same-tenant teammates');
         assert.equal(buttonTexts.some((t) => t.startsWith('Delete')), false, 'tenant_admin must not see member Delete button');
       }
     );
@@ -491,8 +491,10 @@ describe('TenantUserRolePage RBAC behavior', () => {
     );
   });
 
-  it('renders a clear read-only permission view for tenant_admin without Save Assignments button', async () => {
+  it('allows tenant_admin to promote a same-tenant teammate while hiding the super_admin role option', async () => {
     const { TenantUserRolePage } = await import('@/pages/app/TenantUserRolePage');
+    const savedCalls: Array<{ uid: string; role: string; crud?: string[] }> = [];
+    const loadedTenantIds: Array<string | null | undefined> = [];
 
     await withRbacDom(
       {
@@ -500,19 +502,92 @@ describe('TenantUserRolePage RBAC behavior', () => {
         initialEntry: '/app/team/member-2/edit',
         routePath: '/app/team/:uid/edit',
         element: React.createElement(TenantUserRolePage, {
-          loadUsers: async () => sampleUsers,
+          loadUsers: async (tenantId) => {
+            loadedTenantIds.push(tenantId);
+            return [
+              {
+                uid: 'member-2',
+                fullName: 'Jane Analyst',
+                email: 'jane@org.test',
+                role: 'standard_user',
+                tenantId: 'tenant-1',
+                crudPermissions: ['read:parcels'],
+              },
+            ];
+          },
+          saveMemberRole: async (uid, role, crud) => {
+            savedCalls.push({ uid, role, crud });
+          },
+        }),
+      },
+      async ({ container }) => {
+        const text = container.textContent ?? '';
+        assert.doesNotMatch(text, /Read-Only Permission View/);
+        assert.deepEqual(loadedTenantIds, ['tenant-1'], 'tenant_admin must only load same-tenant users');
+
+        const roleButtons = Array.from(container.querySelectorAll('button[aria-pressed]')) as HTMLButtonElement[];
+        assert.equal(roleButtons.length, 2, 'tenant_admin must see only Tenant Admin and Standard User canonical roles');
+        assert.equal(
+          roleButtons.some((b) => b.textContent?.includes('Super Admin')),
+          false,
+          'super_admin option must be hidden for tenant_admin'
+        );
+
+        const tenantAdminBtn = roleButtons.find((b) => b.textContent?.includes('Tenant Admin'));
+        assert.ok(tenantAdminBtn, 'Tenant Admin role button must be visible');
+        assert.equal(tenantAdminBtn.disabled, false);
+
+        await act(async () => {
+          tenantAdminBtn.click();
+        });
+        assert.equal(tenantAdminBtn.getAttribute('aria-pressed'), 'true');
+
+        const saveBtn = Array.from(container.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Save Assignments'
+        ) as HTMLButtonElement | undefined;
+        assert.ok(saveBtn, 'tenant_admin must see Save Assignments button');
+
+        await act(async () => {
+          saveBtn.click();
+        });
+        await flushMicrotasks();
+
+        assert.equal(savedCalls.length, 1);
+        assert.equal(savedCalls[0].uid, 'member-2');
+        assert.equal(savedCalls[0].role, 'tenant_admin');
+        assert.equal(container.querySelector('[data-testid="location-probe"]')?.textContent, '/app/team');
+      }
+    );
+  });
+
+  it('renders a read-only view when tenant_admin inspects a super_admin account', async () => {
+    const { TenantUserRolePage } = await import('@/pages/app/TenantUserRolePage');
+
+    await withRbacDom(
+      {
+        role: 'tenant_admin',
+        initialEntry: '/app/team/super-1/edit',
+        routePath: '/app/team/:uid/edit',
+        element: React.createElement(TenantUserRolePage, {
+          loadUsers: async () => [
+            {
+              uid: 'super-1',
+              fullName: 'Platform Super Admin',
+              email: 'super@org.test',
+              role: 'super_admin',
+              tenantId: 'tenant-1',
+            },
+          ],
         }),
       },
       async ({ container }) => {
         const text = container.textContent ?? '';
         assert.match(text, /Read-Only Permission View/);
-        assert.doesNotMatch(text, /Select a valid role to see permissions/);
         assert.doesNotMatch(text, /Save Assignments/);
 
         const roleButtons = Array.from(container.querySelectorAll('button[aria-pressed]')) as HTMLButtonElement[];
-        assert.equal(roleButtons.length, 3);
         for (const btn of roleButtons) {
-          assert.equal(btn.disabled, true, 'Role buttons must be disabled for tenant_admin');
+          assert.equal(btn.disabled, true, 'Role buttons must be disabled when tenant_admin views a super_admin');
         }
       }
     );

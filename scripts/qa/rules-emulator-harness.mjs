@@ -669,6 +669,24 @@ async function runInner() {
     WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', superadmin: true }, 'update'));
   await assert('DENY', 'user_profiles/u-su-a update setting roles=[super_admin] as owner', 'firestore.rules:user_profiles',
     WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', roles: ['super_admin'] }, 'update'));
+  await assert('DENY', 'users/u-su-e self-CREATE crudPermissions as owner (isSelfEscalatingCreate)', 'firestore.rules:isSelfEscalatingCreate',
+    WRITE('users/u-su-e', P.SU_E, { uid: 'u-su-e', role: 'standard_user', crudPermissions: ['create:parcels'] }, 'create'));
+  await assert('DENY', 'users/u-su-e self-CREATE customRoleId as owner (isSelfEscalatingCreate)', 'firestore.rules:isSelfEscalatingCreate',
+    WRITE('users/u-su-e', P.SU_E, { uid: 'u-su-e', role: 'standard_user', customRoleId: 'role-admin' }, 'create'));
+  await assert('DENY', 'user_profiles/u-su-e self-CREATE customRoleName as owner (isSelfEscalatingCreate)', 'firestore.rules:isSelfEscalatingCreate',
+    WRITE('user_profiles/u-su-e', P.SU_E, { uid: 'u-su-e', role: 'standard_user', customRoleName: 'Workspace Admin' }, 'create'));
+  await assert('DENY', 'users/u-su-a update setting crudPermissions as owner', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', crudPermissions: ['delete:parcels'] }, 'update'));
+  await assert('DENY', 'users/u-su-a update setting customRoleId as owner', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', customRoleId: 'role-spoof' }, 'update'));
+  await assert('DENY', 'users/u-su-a update setting customRoleName as owner', 'firestore.rules:users',
+    WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', customRoleName: 'Spoofed Admin' }, 'update'));
+  await assert('DENY', 'user_profiles/u-su-a update setting crudPermissions as owner', 'firestore.rules:user_profiles',
+    WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', crudPermissions: ['delete:parcels'] }, 'update'));
+  await assert('DENY', 'user_profiles/u-su-a update setting customRoleId as owner', 'firestore.rules:user_profiles',
+    WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', customRoleId: 'role-spoof' }, 'update'));
+  await assert('DENY', 'user_profiles/u-su-a update setting customRoleName as owner', 'firestore.rules:user_profiles',
+    WRITE('user_profiles/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'standard_user', tenantId: 'tenant-A', customRoleName: 'Spoofed Admin' }, 'update'));
   await assert('ALLOW', 'users/u-su-a benign displayName update as owner', 'firestore.rules:users',
     WRITE('users/u-su-a', P.SU_A, { uid: 'u-su-a', role: 'tenant_admin', tenantId: 'tenant-A', displayName: 'Alice Updated' }, 'update'));
 
