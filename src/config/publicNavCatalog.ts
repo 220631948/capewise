@@ -215,6 +215,15 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
   },
   {
+    path: '/pbsa-screener',
+    fullPath: '/pbsa-screener',
+    canonicalTarget: '/pbsa-screener',
+    label: 'PBSA Student Screener',
+    shortLabel: 'PBSA Screener',
+    description: 'Screen Cape Town parcels for student accommodation DMS 2015 rights, Item 137 parking, campus walk bands, and NSFAS per-bed yield',
+    keywords: ['pbsa', 'pbsa-screener', 'student', 'student housing', 'nsfas', 'boarding house', 'uct', 'cput', 'uwc', 'stellenbosch', 'bed yield', 'screener'],
+  },
+  {
     path: '/verify',
     fullPath: '/verify',
     canonicalTarget: '/verify',

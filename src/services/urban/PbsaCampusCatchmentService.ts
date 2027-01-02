@@ -91,7 +91,7 @@ export interface CampusWalkBandMatch {
   institution: UniversityCampusAnchor['institution'];
   campusName: string;
   municipality: UniversityCampusAnchor['municipality'];
-  coordinates: Wgs84Coord;
+  coordinates?: Wgs84Coord;
   walkBandMinutes: AccessibilityMinutes | null;
 }
 

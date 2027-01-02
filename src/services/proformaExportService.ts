@@ -95,6 +95,9 @@ import type {
   StrComplianceResult,
   StrRatesShockResult,
 } from '@/services/permitwise/strComplianceScreener';
+import type { PbsaComplianceEvaluation } from '@/services/permitwise/PbsaComplianceService';
+import type { PbsaYieldResult } from '@/services/pbsaYieldService';
+import type { PublicCampusWalkBandSummary } from '@/types/accessibilityScorecard';
 import { downloadBlob } from '@/utils/blobDownload';
 import { formatNumberZa, formatZar } from '@/utils/formatters';
 
@@ -180,6 +183,23 @@ export interface StrScreenerPdfPayload {
   erfNumber?: string | null;
   suburb?: string | null;
   extentM2?: number | null;
+  generatedAt?: string;
+}
+
+export interface PbsaScreenerPdfPayload {
+  compliance: PbsaComplianceEvaluation;
+  yieldResult: PbsaYieldResult;
+  erfNumber?: string | null;
+  suburb?: string | null;
+  sg26?: string | null;
+  extentM2?: number | null;
+  valuationZar?: number | null;
+  parkingZone: 'Standard' | 'PT1' | 'PT2';
+  requestedUse: 'Auto' | 'Boarding house' | 'Institution';
+  campusesWithin15Min?: readonly PublicCampusWalkBandSummary[];
+  campusCatchmentStatus?: 'available' | 'unavailable' | 'timeout' | 'not_queried';
+  campusCatchmentUnavailableReason?: string | null;
+  popiaNotice?: string;
   generatedAt?: string;
 }
 
@@ -1692,6 +1712,160 @@ export async function exportStrScreenerPdf(
   const bytes = await buildStrScreenerPdf(payload);
   const parcelSlug = sanitizeFilenameSegment(payload.erfNumber);
   const filename = `capewise-str-screener-${parcelSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
+  downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
+  return filename;
+}
+
+// =============================================================================
+// 6. PBSA STUDENT ACCOMMODATION COMPLIANCE & NSFAS BED-YIELD SUMMARY PDF EXPORT
+// =============================================================================
+
+export async function buildPbsaScreenerPdf(
+  payload: PbsaScreenerPdfPayload
+): Promise<Uint8Array> {
+  const { compliance, yieldResult } = payload;
+  const generatedAt = payload.generatedAt ?? new Date().toISOString();
+  const parcelLabel = payload.erfNumber
+    ? `Erf ${payload.erfNumber}${payload.suburb ? ` (${payload.suburb})` : ''}`
+    : payload.sg26
+      ? `SG26 ${payload.sg26}`
+      : 'Manual PBSA Scenario';
+
+  const ctx = await createPdfContext(
+    'CAPEWISE PBSA COMPLIANCE & BED-YIELD SUMMARY',
+    `CoCT DMS 2015 & NSFAS Underwriting | ${parcelLabel} | Generated ${formatDateSlug(generatedAt)}`,
+    `CapeWise PBSA Compliance & Bed-Yield Summary - ${parcelLabel}`,
+    generatedAt
+  );
+
+  drawSectionHeading(ctx, 'Parcel & Student Housing Scenario');
+  const scenarioPairs: Array<[string, string]> = [
+    ['Parcel Context', parcelLabel],
+    [
+      'Base DMS 2015 Zoning',
+      compliance.zoningName
+        ? `${compliance.zoningCode} - ${compliance.zoningName}`
+        : compliance.zoningCode,
+    ],
+    ['Requested Use Pathway', payload.requestedUse],
+    ['DMS Item 137 Parking Area', payload.parkingZone],
+  ];
+  if (payload.sg26) {
+    scenarioPairs.push(['SG26 Code', payload.sg26]);
+  }
+  if (typeof payload.extentM2 === 'number' && Number.isFinite(payload.extentM2) && payload.extentM2 > 0) {
+    scenarioPairs.push(['Parcel Extent', `${formatNumPdf(Math.round(payload.extentM2))} m2`]);
+  }
+  if (typeof payload.valuationZar === 'number' && Number.isFinite(payload.valuationZar) && payload.valuationZar > 0) {
+    scenarioPairs.push(['Property Valuation / Capex', formatZarPdf(payload.valuationZar)]);
+  }
+  drawKeyValuePairs(ctx, scenarioPairs);
+
+  drawSectionHeading(ctx, 'DMS 2015 Compliance & Item 137 Parking');
+  const compliancePairs: Array<[string, string]> = [
+    ['Compliance Verdict', compliance.status.replace(/_/g, ' ')],
+    ['Applicable Use Category', compliance.applicableUseCategory],
+    ['Boarding House Right', compliance.boardingHouseRight],
+    ['Institution Right', compliance.institutionRight],
+    ['Required Application', compliance.requiredApplication],
+    ['Policy Reference', compliance.policyReference],
+    [
+      'Item 137 Off-Street Parking',
+      compliance.parking
+        ? `${compliance.parking.totalBaysRequired} bays (${compliance.parking.ratioPerUnit} per ${compliance.parking.unitBasis}, ${compliance.parking.parkingZone})`
+        : 'Unavailable without verified base zoning',
+    ],
+  ];
+  drawKeyValuePairs(ctx, compliancePairs);
+  drawParagraph(ctx, compliance.summary, { size: 8.2 });
+  for (const condition of compliance.conditions) {
+    drawParagraph(ctx, `- ${condition}`, { size: 8 });
+  }
+
+  drawSectionHeading(ctx, 'University Campus Walk-Band Catchment');
+  if (payload.campusCatchmentStatus === 'available') {
+    const campuses = payload.campusesWithin15Min ?? [];
+    if (campuses.length > 0) {
+      drawKeyValuePairs(
+        ctx,
+        campuses.map((c) => [`${c.institution} - ${c.campusName}`, `${c.walkBandMinutes}-min pedestrian walk band`])
+      );
+    } else {
+      drawParagraph(
+        ctx,
+        'No tracked Western Cape university campuses fall within the 15-minute routed pedestrian contour.',
+        { size: 8.2 }
+      );
+    }
+  } else {
+    drawParagraph(
+      ctx,
+      payload.campusCatchmentUnavailableReason ||
+        'Pedestrian routing contours were not available for this scenario; no synthetic radial buffer was fabricated.',
+      { size: 8.2, color: ctx.theme.textMuted }
+    );
+  }
+
+  drawSectionHeading(ctx, 'NSFAS Per-Bed Yield & FY2026/27 Rates Shock');
+  if (yieldResult.status === 'COMPUTED') {
+    const yieldPairs: Array<[string, string]> = [
+      ['Bed Count', String(yieldResult.bedCount)],
+      ['Monthly Rent per Bed', formatZarPdf(yieldResult.monthlyRentPerBedZar)],
+      ['Academic Occupancy Months', `${yieldResult.academicMonths} months`],
+      ['Operating Expense Ratio', `${yieldResult.operatingExpenseRatioPct}%`],
+      ['Gross Academic Revenue', formatZarPdf(yieldResult.grossAcademicRevenueZar)],
+      ['Annual Rent per Bed', formatZarPdf(yieldResult.annualRentPerBedZar)],
+      ['Operating Expenses (Excl. Rates)', formatZarPdf(yieldResult.totalOperatingExpensesExRatesZar)],
+      [
+        'Residential Municipal Rates (FY2026/27)',
+        `${formatZarPdf(yieldResult.residentialRatesCase.annualMunicipalRatesZar)}/yr (${formatZarPdf(yieldResult.residentialRatesCase.monthlyMunicipalRatesZar)}/mo)`,
+      ],
+      [
+        'Commercial Municipal Rates (FY2026/27)',
+        `${formatZarPdf(yieldResult.commercialRatesCase.annualMunicipalRatesZar)}/yr (${formatZarPdf(yieldResult.commercialRatesCase.monthlyMunicipalRatesZar)}/mo)`,
+      ],
+      ['Annual Rates Reclassification Shock', `+${formatZarPdf(yieldResult.annualNetIncomeImpactZar)} / year`],
+      ['NOI (Residential Rates Case)', formatZarPdf(yieldResult.residentialRatesCase.netOperatingIncomeZar)],
+      ['NOI (Commercial Rates Case)', formatZarPdf(yieldResult.commercialRatesCase.netOperatingIncomeZar)],
+      ['Per-Bed Net Income / Yr (Commercial)', formatZarPdf(yieldResult.commercialRatesCase.perBedNetAnnualIncomeZar)],
+      [
+        'Implied Cap Rate (Commercial)',
+        yieldResult.commercialRatesCase.impliedCapRatePct !== null
+          ? `${yieldResult.commercialRatesCase.impliedCapRatePct.toFixed(2)}%`
+          : 'N/A (valuation not provided)',
+      ],
+      [
+        'NSFAS Annual Cap Comparison',
+        yieldResult.nsfasComparison.status === 'CONFIGURED'
+          ? `Cap ${formatZarPdf(yieldResult.nsfasComparison.configuredCapZar)}/yr | Variance ${yieldResult.nsfasComparison.variancePerBedZar >= 0 ? '+' : ''}${formatZarPdf(yieldResult.nsfasComparison.variancePerBedZar)} (${yieldResult.nsfasComparison.withinCap ? 'Within cap' : 'Above cap'})`
+          : 'Not configured (user-supplied cap blank)',
+      ],
+    ];
+    drawKeyValuePairs(ctx, yieldPairs);
+  } else {
+    drawParagraph(ctx, `Yield Underwriting Pending: ${yieldResult.reason}`, {
+      size: 8.2,
+      color: ctx.theme.textMuted,
+    });
+  }
+
+  drawSectionHeading(ctx, 'Mandatory Statutory, NSFAS & Privacy Disclaimers');
+  drawParagraph(ctx, `- ${compliance.statutoryDisclaimer}`, { size: 7.8 });
+  drawParagraph(ctx, `- ${yieldResult.disclaimer}`, { size: 7.8 });
+  if (payload.popiaNotice) {
+    drawParagraph(ctx, `- ${payload.popiaNotice}`, { size: 7.8 });
+  }
+
+  finalizeFooters(ctx, DOSSIER_STATUTORY_DISCLAIMER);
+  return ctx.doc.save();
+}
+
+export async function exportPbsaScreenerPdf(
+  payload: PbsaScreenerPdfPayload
+): Promise<string> {
+  const bytes = await buildPbsaScreenerPdf(payload);
+  const parcelSlug = sanitizeFilenameSegment(payload.erfNumber || payload.sg26);
+  const filename = `capewise-pbsa-screener-${parcelSlug}-${formatDateSlug(payload.generatedAt)}.pdf`;
   downloadBlob(new Blob([new Uint8Array(bytes)], { type: 'application/pdf' }), filename);
   return filename;
 }

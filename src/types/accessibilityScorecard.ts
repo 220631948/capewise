@@ -160,12 +160,22 @@ export interface PublicAccessibilityAmenityCounts {
   railStations: number;
 }
 
+export interface PublicCampusWalkBandSummary {
+  id: string;
+  institution: 'UCT' | 'CPUT' | 'UWC' | 'Stellenbosch University';
+  campusName: string;
+  municipality: 'City of Cape Town' | 'Stellenbosch';
+  walkBandMinutes: AccessibilityMinutes;
+}
+
 export interface PublicAccessibilitySummary {
   parcelSg26: string;
   status: AccessibilityStatus;
   walkScore15Min: number | null;
   transitScore15Min: number | null;
   amenitiesWithin15MinWalk: PublicAccessibilityAmenityCounts;
+  campusesWithin15Min?: PublicCampusWalkBandSummary[];
+  nearestWalkableCampus?: PublicCampusWalkBandSummary | null;
   provenance: {
     networkVersion: string;
   };

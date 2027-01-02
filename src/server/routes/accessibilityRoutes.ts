@@ -28,12 +28,14 @@ import {
   UpstreamContourError,
   type AccessibilityScorecardRunner,
 } from '../../services/urban/AccessibilityScorecardService';
+import { evaluateCampusCatchmentFromScorecard } from '../../services/urban/PbsaCampusCatchmentService';
 import { ValidationError } from '../../services/spatial-validation.service';
 import { sendSafeError } from '../http/sendSafeError';
 import type {
   AccessibilityAmenity,
   AccessibilityScorecard,
   PublicAccessibilitySummary,
+  PublicCampusWalkBandSummary,
 } from '../../types/accessibilityScorecard';
 import type { Wgs84Coord } from '../../types/spatial';
 
@@ -54,6 +56,26 @@ export function toPublicAccessibilitySummary(
   void redactionActive;
 
   const counts = scorecard.amenitiesWithin15MinWalk;
+  let campusesWithin15Min: PublicCampusWalkBandSummary[] = [];
+  if (scorecard.status === 'available' && scorecard.isochroneContours) {
+    const catchment = evaluateCampusCatchmentFromScorecard(scorecard);
+    campusesWithin15Min = catchment.campusesWithin15Min
+      .filter(
+        (
+          campus
+        ): campus is typeof campus & {
+          walkBandMinutes: 5 | 10 | 15;
+        } => campus.walkBandMinutes !== null
+      )
+      .map((campus) => ({
+        id: campus.id,
+        institution: campus.institution,
+        campusName: campus.campusName,
+        municipality: campus.municipality,
+        walkBandMinutes: campus.walkBandMinutes,
+      }));
+  }
+
   const summary: PublicAccessibilitySummary = {
     parcelSg26: scorecard.parcelSg26,
     status: scorecard.status,
@@ -67,6 +89,8 @@ export function toPublicAccessibilitySummary(
       mycitiBusStops: counts.mycitiBusStops,
       railStations: counts.railStations,
     },
+    campusesWithin15Min,
+    nearestWalkableCampus: campusesWithin15Min[0] ?? null,
     provenance: {
       networkVersion: scorecard.provenance.networkVersion,
     },

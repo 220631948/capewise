@@ -54,19 +54,26 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
+  Building2,
   Bus,
   Calculator,
   Car,
   CheckCircle2,
   Compass,
+  FileCheck2,
+  FileText,
   GraduationCap,
   Info,
+  Link2,
+  Loader2,
   RefreshCw,
   Scale,
   ShieldAlert,
+  Sparkles,
   Train,
   TrendingUp,
 } from 'lucide-react';
@@ -84,9 +91,25 @@ import {
 } from '@/services/urban/PbsaCampusCatchmentService';
 import { WESTERN_CAPE_UNIVERSITY_CAMPUSES } from '@/services/urban/LocalAmenityCatalog';
 import { isValidWgs84Coord, nullIslandGuard, type Wgs84Coord } from '@/types/spatial';
-import type { AccessibilityScorecard } from '@/types/accessibilityScorecard';
+import type {
+  AccessibilityScorecard,
+  PublicAccessibilitySummary,
+} from '@/types/accessibilityScorecard';
+import { useOptionalAuth } from '@/contexts/AuthContext';
+import {
+  DOSSIER_TIERS,
+  getPopiaWarrantyNotice,
+} from '@/components/commercial/DossierTierComparisonTable';
+import { PLAN_CATALOG } from '@/services/billing/planCatalog';
+import { buildPbsaScreenerPath } from '@/utils/pbsaScreenerUrl';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
 import { formatZar } from '@/utils/formatters';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  }))
+);
 
 export interface PbsaStudentWorkbenchTabProps {
   parcelId?: string | null;
@@ -159,6 +182,56 @@ function isOriginSafe(origin: Wgs84Coord | null | undefined): origin is Wgs84Coo
   }
 }
 
+function mapPublicSummaryToCatchment(
+  summary: PublicAccessibilitySummary
+): PbsaCampusCatchmentResult {
+  if (summary.status !== 'available') {
+    return {
+      parcelSg26: summary.parcelSg26,
+      status: summary.status,
+      campuses: [],
+      campusesWithin15Min: [],
+      nearestWalkableCampus: null,
+      transitWithin15Min: null,
+      gisSources: PBSA_GIS_SOURCE_ENDPOINTS,
+      provenance: {
+        networkVersion: summary.provenance?.networkVersion || 'unavailable',
+        evidenceTier: 'unavailable',
+      },
+      unavailableReason:
+        summary.unavailableReason ??
+        'Pedestrian routing service is unavailable; no synthetic radial catchment was generated.',
+    };
+  }
+
+  const campusesWithin15Min = (summary.campusesWithin15Min ?? []).map((campus) => ({
+    id: campus.id,
+    institution: campus.institution,
+    campusName: campus.campusName,
+    municipality: campus.municipality,
+    walkBandMinutes: campus.walkBandMinutes,
+  }));
+
+  return {
+    parcelSg26: summary.parcelSg26,
+    status: 'available',
+    campuses: campusesWithin15Min,
+    campusesWithin15Min,
+    nearestWalkableCampus: campusesWithin15Min[0] ?? null,
+    transitWithin15Min: {
+      mycitiBusStops15Min: summary.amenitiesWithin15MinWalk.mycitiBusStops,
+      railStations15Min: summary.amenitiesWithin15MinWalk.railStations,
+      transitScore15Min: summary.transitScore15Min,
+      walkScore15Min: summary.walkScore15Min,
+    },
+    gisSources: PBSA_GIS_SOURCE_ENDPOINTS,
+    provenance: {
+      networkVersion: summary.provenance.networkVersion,
+      evidenceTier: 'Tier 0',
+    },
+  };
+}
+
 export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = ({
   parcelId,
   zoningCode,
@@ -168,9 +241,15 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
   origin,
   initialCatchment = null,
 }) => {
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+
   // 1. Campus catchment state (fail-closed, routed via Valhalla when available)
   const [catchment, setCatchment] = useState<PbsaCampusCatchmentResult | null>(initialCatchment);
   const [isLoadingCatchment, setIsLoadingCatchment] = useState<boolean>(false);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState<boolean>(false);
+  const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
+  const [actionStatusMessage, setActionStatusMessage] = useState<string | null>(null);
 
   const validOrigin = useMemo(() => (isOriginSafe(origin) ? origin : null), [origin]);
 
@@ -196,14 +275,35 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
 
     setIsLoadingCatchment(true);
     try {
-      const response = await fetchWithAuthRetry('/api/accessibility/scorecard', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          parcelSg26: parcelId,
-          origin: validOrigin,
-        }),
+      const requestBody = JSON.stringify({
+        parcelSg26: parcelId,
+        origin: validOrigin,
       });
+
+      let usedPublicFallback = !user;
+      let response: Response;
+
+      if (user) {
+        response = await fetchWithAuthRetry('/api/accessibility/scorecard', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        });
+        if (response.status === 401 || response.status === 403) {
+          usedPublicFallback = true;
+          response = await fetch('/api/accessibility/public-summary', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: requestBody,
+          });
+        }
+      } else {
+        response = await fetch('/api/accessibility/public-summary', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+        });
+      }
 
       if (!response.ok) {
         setCatchment({
@@ -223,8 +323,13 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
         return;
       }
 
-      const scorecard = (await response.json()) as AccessibilityScorecard;
-      setCatchment(evaluateCampusCatchmentFromScorecard(scorecard));
+      if (usedPublicFallback) {
+        const publicSummary = (await response.json()) as PublicAccessibilitySummary;
+        setCatchment(mapPublicSummaryToCatchment(publicSummary));
+      } else {
+        const scorecard = (await response.json()) as AccessibilityScorecard;
+        setCatchment(evaluateCampusCatchmentFromScorecard(scorecard));
+      }
     } catch {
       setCatchment({
         parcelSg26: parcelId,
@@ -244,7 +349,7 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
     } finally {
       setIsLoadingCatchment(false);
     }
-  }, [parcelId, validOrigin]);
+  }, [parcelId, validOrigin, user]);
 
   useEffect(() => {
     if (initialCatchment !== null) {
@@ -314,9 +419,181 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
   );
 
   const verdictStyle = getVerdictStyle(compliance.status);
+  const tier2Spec = DOSSIER_TIERS.TIER_2_FEASIBILITY;
+  const proPlan = PLAN_CATALOG.pro;
+  const teamPlan = PLAN_CATALOG.team;
+  const popiaWarrantyNotice = getPopiaWarrantyNotice();
+
+  const buildSharePath = useCallback(() => {
+    const parsedBedCount = parseOptionalNumber(bedCountInput);
+    const parsedRent = parseOptionalNumber(monthlyRentInput);
+    const parsedMonths = parseOptionalNumber(academicMonthsInput);
+    const parsedOpex = parseOptionalNumber(opexRatioInput);
+    const parsedNsfas = parseOptionalNumber(nsfasCapInput);
+    return buildPbsaScreenerPath({
+      erf: erfNumber || null,
+      suburb: suburb || null,
+      sg26: parcelId || null,
+      zone: zoningCode || null,
+      val: effectiveValuationZar,
+      beds:
+        parsedBedCount !== null && Number.isInteger(parsedBedCount) && parsedBedCount >= 1
+          ? parsedBedCount
+          : bedsOrRooms,
+      rent: parsedRent !== null && Number.isFinite(parsedRent) && parsedRent > 0 ? parsedRent : null,
+      months:
+        parsedMonths !== null && Number.isFinite(parsedMonths) && parsedMonths >= 1 && parsedMonths <= 12
+          ? parsedMonths
+          : null,
+      opex:
+        parsedOpex !== null && Number.isFinite(parsedOpex) && parsedOpex >= 0 && parsedOpex <= 100
+          ? parsedOpex
+          : null,
+      parking: parkingZone,
+      use: requestedUse,
+      nsfas:
+        parsedNsfas !== null && Number.isFinite(parsedNsfas) && parsedNsfas > 0 ? parsedNsfas : null,
+    });
+  }, [
+    erfNumber,
+    suburb,
+    parcelId,
+    zoningCode,
+    effectiveValuationZar,
+    bedCountInput,
+    bedsOrRooms,
+    monthlyRentInput,
+    academicMonthsInput,
+    opexRatioInput,
+    parkingZone,
+    requestedUse,
+    nsfasCapInput,
+  ]);
+
+  const handleCopyShareLink = async () => {
+    const sharePath = buildSharePath();
+    const shareUrl =
+      typeof window !== 'undefined' && window.location?.origin
+        ? `${window.location.origin}${sharePath}`
+        : sharePath;
+    try {
+      if (
+        typeof navigator === 'undefined' ||
+        !navigator.clipboard ||
+        typeof navigator.clipboard.writeText !== 'function'
+      ) {
+        throw new Error('Clipboard unavailable');
+      }
+      await navigator.clipboard.writeText(shareUrl);
+      setActionStatusMessage('Copied shareable /pbsa-screener scenario link to clipboard.');
+    } catch {
+      setActionStatusMessage(`Share link ready: ${shareUrl}`);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    if (isExportingPdf) return;
+    setIsExportingPdf(true);
+    setActionStatusMessage(null);
+    try {
+      const { exportPbsaScreenerPdf } = await import('@/services/proformaExportService');
+      const filename = await exportPbsaScreenerPdf({
+        compliance,
+        yieldResult: yieldEvaluation,
+        erfNumber: erfNumber || null,
+        suburb: suburb || null,
+        sg26: parcelId || null,
+        valuationZar: effectiveValuationZar,
+        parkingZone,
+        requestedUse,
+        campusesWithin15Min: (catchment?.campusesWithin15Min ?? [])
+          .filter(
+            (c): c is typeof c & { walkBandMinutes: 5 | 10 | 15 } => c.walkBandMinutes !== null
+          )
+          .map((c) => ({
+            id: c.id,
+            institution: c.institution,
+            campusName: c.campusName,
+            municipality: c.municipality,
+            walkBandMinutes: c.walkBandMinutes,
+          })),
+        campusCatchmentStatus: catchment ? catchment.status : 'not_queried',
+        campusCatchmentUnavailableReason: catchment?.unavailableReason ?? null,
+        popiaNotice: popiaWarrantyNotice,
+      });
+      setActionStatusMessage(`Downloaded indicative PBSA summary PDF (${filename}).`);
+    } catch (err) {
+      setActionStatusMessage(
+        err instanceof Error ? err.message : 'Unable to generate PBSA summary PDF.'
+      );
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
+
+  const checkoutMetadata = useMemo(
+    () => ({
+      vertical: 'pbsa',
+      source: 'parcel_detail_pbsa_tab',
+      zoningCode: zoningCode || null,
+      bedsOrRooms,
+      requestedUse,
+      parkingZone,
+      valuationZar: effectiveValuationZar,
+    }),
+    [zoningCode, bedsOrRooms, requestedUse, parkingZone, effectiveValuationZar]
+  );
 
   return (
     <div className="space-y-6 bg-canvas text-fg-primary">
+      {/* Export, Share & Commercial Actions Bar */}
+      <div className="bg-elevated rounded-lg border border-border-default p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold text-fg-primary">
+            PBSA Feasibility Actions &amp; Export
+          </p>
+          <p className="text-[11px] text-fg-secondary">
+            Share this scenario in the public screener, download an indicative summary PDF, or order
+            a sealed Tier 2 dossier.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyShareLink()}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-muted cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <Link2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Copy Share Link</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportPdf()}
+            disabled={isExportingPdf}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3 py-2 text-xs font-semibold text-fg-primary hover:bg-muted disabled:opacity-50 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            {isExportingPdf ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+            ) : (
+              <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>Download Summary PDF</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsCheckoutOpen(true)}
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-3.5 py-2 text-xs font-bold text-fg-on-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <FileCheck2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>Order {tier2Spec.shortLabel} Dossier</span>
+          </button>
+        </div>
+        {actionStatusMessage && (
+          <p role="status" className="w-full text-xs text-fg-secondary pt-1 border-t border-border-default">
+            {actionStatusMessage}
+          </p>
+        )}
+      </div>
       {/* Section 1: Campus Catchment & Transit Proximity */}
       <section
         aria-labelledby="pbsa-catchment-heading"
@@ -985,7 +1262,80 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
         )}
       </section>
 
-      {/* Mandatory Statutory Safe-Harbor & NSFAS Disclaimers */}
+      {/* Section 4: Tier 2 Feasibility Dossier & Pro/Team Subscription Upsell */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <section
+          aria-labelledby="pbsa-tab-dossier-heading"
+          className="bg-elevated rounded-lg border border-primary-500/40 p-5 shadow-sm space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="pbsa-tab-dossier-heading"
+              className="text-sm font-bold text-fg-primary flex items-center gap-2"
+            >
+              <FileCheck2 className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span>{tier2Spec.title}</span>
+            </h2>
+            <span className="font-mono text-xs font-bold text-primary-600 dark:text-primary-400">
+              R{tier2Spec.priceZar}
+            </span>
+          </div>
+          <p className="text-xs text-fg-secondary leading-relaxed">{tier2Spec.summary}</p>
+          <button
+            type="button"
+            onClick={() => setIsCheckoutOpen(true)}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-primary-fill hover:bg-primary-fill-hover px-4 py-2 text-xs font-bold text-fg-on-primary cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+          >
+            <span>Order {tier2Spec.shortLabel} Feasibility Dossier</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        </section>
+
+        <section
+          aria-labelledby="pbsa-tab-plan-heading"
+          className="bg-elevated rounded-lg border border-border-default p-5 shadow-sm space-y-3"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <h2
+              id="pbsa-tab-plan-heading"
+              className="text-sm font-bold text-fg-primary flex items-center gap-2"
+            >
+              <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" aria-hidden="true" />
+              <span>Portfolio Operators: {proPlan.name} &amp; {teamPlan.name}</span>
+            </h2>
+            <span className="font-mono text-xs font-semibold text-fg-secondary">
+              From R{proPlan.monthlyPriceZar}/mo
+            </span>
+          </div>
+          <p className="text-xs text-fg-secondary leading-relaxed">
+            <strong className="text-fg-primary">
+              {proPlan.name} (R{proPlan.monthlyPriceZar}/mo)
+            </strong>{' '}
+            includes {proPlan.exportQuota} monthly exports, and{' '}
+            <strong className="text-fg-primary">
+              {teamPlan.name} (R{teamPlan.monthlyPriceZar}/mo)
+            </strong>{' '}
+            includes {teamPlan.exportQuota} monthly exports across up to {teamPlan.maxUsers} seats.
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href={user ? '/app/settings?tab=billing' : '/sign-up?plan=pro'}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+              <span>{user ? 'Manage Plan' : `Compare ${proPlan.name} & ${teamPlan.name}`}</span>
+            </a>
+            <a
+              href={buildSharePath()}
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-border-control bg-canvas px-3.5 py-2 text-xs font-semibold text-fg-primary hover:border-primary-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+            >
+              <span>Open Public PBSA Screener</span>
+            </a>
+          </div>
+        </section>
+      </div>
+
+      {/* Mandatory Statutory Safe-Harbor, NSFAS & POPIA Disclaimers */}
       <div className="rounded-lg border border-border-default bg-muted/50 p-4 text-xs text-fg-secondary space-y-2">
         <div className="flex items-start gap-2.5">
           <Info className="w-4 h-4 text-primary-600 shrink-0 mt-0.5" aria-hidden="true" />
@@ -995,7 +1345,26 @@ export const PbsaStudentWorkbenchTab: React.FC<PbsaStudentWorkbenchTabProps> = (
           <ShieldAlert className="w-4 h-4 text-state-warning shrink-0 mt-0.5" aria-hidden="true" />
           <p>{yieldEvaluation.disclaimer}</p>
         </div>
+        <div className="flex items-start gap-2.5 pt-2 border-t border-border-default">
+          <Info className="w-4 h-4 text-fg-secondary shrink-0 mt-0.5" aria-hidden="true" />
+          <p>{popiaWarrantyNotice}</p>
+        </div>
       </div>
+
+      {isCheckoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={isCheckoutOpen}
+            onClose={() => setIsCheckoutOpen(false)}
+            erfNumber={erfNumber ?? ''}
+            suburb={suburb ?? ''}
+            sg26={parcelId ?? undefined}
+            user={user}
+            initialProfile="TIER_2_FEASIBILITY"
+            metadata={checkoutMetadata}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };
