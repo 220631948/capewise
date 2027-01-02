@@ -68,6 +68,7 @@ export interface WheelingDossierExportRequest {
   ppaRateZarPerKwhExVat?: number;
   wheeledSharePercent?: number;
   hasAmiMeter?: boolean | null;
+  zoning?: string | null;
   notes?: string;
 }
 
@@ -99,6 +100,7 @@ export async function fetchEnergyWheelingScreening(
     parcelSg26?: string | null;
     notifiedMaxDemandKva?: number | null;
     hasAmiMeter?: boolean | null;
+    zoning?: string | null;
   },
   deps: EnergyWheelingClientDeps = {},
 ): Promise<EnergyWheelingFetchOutcome> {
@@ -125,6 +127,9 @@ export async function fetchEnergyWheelingScreening(
   }
   if (typeof params.hasAmiMeter === 'boolean') {
     query.set('hasAmiMeter', String(params.hasAmiMeter));
+  }
+  if (typeof params.zoning === 'string' && params.zoning.trim().length > 0) {
+    query.set('zoning', params.zoning.trim());
   }
 
   const url = resolveApiUrl(`/api/infrastructure/energy-wheeling?${query.toString()}`);

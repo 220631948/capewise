@@ -101,6 +101,10 @@ export async function handleEnergyWheelingRequest(
       : req.query?.hasAmiMeter === 'false'
         ? false
         : null;
+  const zoning =
+    typeof req.query?.zoning === 'string' && req.query.zoning.trim() !== ''
+      ? req.query.zoning.trim().slice(0, 64)
+      : null;
 
   try {
     const result = await screenEnergyWheeling(
@@ -109,6 +113,7 @@ export async function handleEnergyWheelingRequest(
         parcelSg26: sg26,
         notifiedMaxDemandKva: Number.isFinite(demandRaw) ? demandRaw : null,
         hasAmiMeter,
+        zoning,
       },
       deps,
     );
@@ -177,6 +182,10 @@ export async function handleWheelingDossierExportRequest(
     typeof body.notes === 'string' && body.notes.trim().length > 0
       ? body.notes.trim().slice(0, 800)
       : undefined;
+  const zoning =
+    typeof body.zoning === 'string' && body.zoning.trim().length > 0
+      ? body.zoning.trim().slice(0, 64)
+      : null;
 
   try {
     const screening = await screenEnergyWheeling(
@@ -189,6 +198,7 @@ export async function handleWheelingDossierExportRequest(
             : null,
         hasAmiMeter:
           typeof body.hasAmiMeter === 'boolean' ? body.hasAmiMeter : null,
+        zoning,
       },
       deps,
     );

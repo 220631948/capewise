@@ -61,9 +61,9 @@ import { XMLParser } from 'fast-xml-parser';
 import ts from 'typescript';
 import { APP_ROUTE_TABLE } from '../../src/config/appRouteTable.ts';
 import {
-  getReadyPublicExplorerRoutes,
   PUBLIC_EXPLORER_ROUTES,
   PUBLIC_TOOL_ROUTES,
+  getReadyPublicExplorerRoutes,
 } from '../../src/config/publicNavCatalog.ts';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');

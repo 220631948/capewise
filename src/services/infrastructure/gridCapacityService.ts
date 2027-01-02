@@ -242,6 +242,7 @@ async function queryLayer(
 function resolveSupplyAuthorityFromFeatures(features: readonly RawEsriFeature[]): {
   supplyAuthority: SupplyAuthority;
   supplyAuthorityRaw: string | null;
+  supplyAuthorityObjectId: number | null;
 } {
   for (const feature of features) {
     const attrs = feature.attributes ?? {};
@@ -253,10 +254,11 @@ function resolveSupplyAuthorityFromFeatures(features: readonly RawEsriFeature[])
       return {
         supplyAuthority: normalizeSupplyAuthority(raw),
         supplyAuthorityRaw: raw,
+        supplyAuthorityObjectId: toFiniteNumber(attrs.OBJECTID ?? attrs.objectid),
       };
     }
   }
-  return { supplyAuthority: 'UNKNOWN', supplyAuthorityRaw: null };
+  return { supplyAuthority: 'UNKNOWN', supplyAuthorityRaw: null, supplyAuthorityObjectId: null };
 }
 
 function mapTransmission(features: RawEsriFeature[]): TransmissionCapacityZone[] {
@@ -379,9 +381,13 @@ export async function queryGridCapacity(
       ],
     };
 
-    const { supplyAuthority, supplyAuthorityRaw } = saRes.ok
+    const { supplyAuthority, supplyAuthorityRaw, supplyAuthorityObjectId } = saRes.ok
       ? resolveSupplyAuthorityFromFeatures(saRes.features)
-      : { supplyAuthority: 'UNKNOWN' as const, supplyAuthorityRaw: null };
+      : { supplyAuthority: 'UNKNOWN' as const, supplyAuthorityRaw: null, supplyAuthorityObjectId: null };
+    const supplyAuthorityHostUsed = saRes.ok ? (saRes.hostUsed ?? null) : null;
+    const supplyAuthorityUnavailableReason = !saRes.ok
+      ? (saRes.reason ?? 'upstream_error')
+      : undefined;
 
     const nearestSubstation = subRes.ok
       ? findNearestSubstation(coords, subRes.features as readonly RawSubstationFeature[])
@@ -400,6 +406,9 @@ export async function queryGridCapacity(
         parcelSg26,
         supplyAuthority,
         supplyAuthorityRaw,
+        supplyAuthorityObjectId,
+        supplyAuthorityHostUsed,
+        ...(supplyAuthorityUnavailableReason ? { supplyAuthorityUnavailableReason } : {}),
         nearestSubstation,
         transmissionZones: [],
         distributionZones: [],
@@ -453,6 +462,9 @@ export async function queryGridCapacity(
       parcelSg26,
       supplyAuthority,
       supplyAuthorityRaw,
+      supplyAuthorityObjectId,
+      supplyAuthorityHostUsed,
+      ...(supplyAuthorityUnavailableReason ? { supplyAuthorityUnavailableReason } : {}),
       nearestSubstation,
       transmissionZones,
       distributionZones,

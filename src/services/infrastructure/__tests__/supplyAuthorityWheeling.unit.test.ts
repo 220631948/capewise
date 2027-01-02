@@ -272,6 +272,37 @@ describe('Supply Authority & Wheeling Eligibility Gate', () => {
       zoning: 'SR1',
     });
     assert.equal(ineligibleRes.status, 'INELIGIBLE');
+
+    const constrainedFlag = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      zoning: 'GI1',
+      customerClass: 'MV_TOU',
+      hasAmiMeter: true,
+      zoneCount: 1,
+      spareCapacityFlag: 0,
+      spareBreakers: null,
+    });
+    assert.equal(constrainedFlag.status, 'CONDITIONAL');
+
+    const constrainedBreakers = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      zoning: 'GI1',
+      customerClass: 'HV_TOU',
+      hasAmiMeter: true,
+      zoneCount: 1,
+      spareCapacityFlag: 1,
+      spareBreakers: 0,
+    });
+    assert.equal(constrainedBreakers.status, 'CONDITIONAL');
+
+    const unmappedZone = evaluateWheelingEligibility({
+      supplyAuthority: 'CCT',
+      zoning: 'GI1',
+      customerClass: 'MV_TOU',
+      hasAmiMeter: true,
+      zoneCount: 0,
+    });
+    assert.equal(unmappedZone.status, 'CONDITIONAL');
   });
 
   it('computes nearest substation distance and rejects invalid coordinates', () => {
