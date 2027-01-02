@@ -782,6 +782,7 @@ import { createDevelopmentPrecedentRouter } from './src/server/routes/developmen
 import { createDevelopmentPipelineRouter } from './src/server/routes/developmentPipelineRoutes.ts';
 import { createGridCapacityRouter } from './src/server/routes/gridCapacityRoutes.ts';
 import { createInfrastructureSitingRouter } from './src/server/routes/infrastructureSitingRoutes.ts';
+import { createLiquorSitingRouter } from './src/server/routes/liquorSitingRoutes.ts';
 import { createEnergyWheelingRouter } from './src/server/routes/energyWheelingRoutes.ts';
 import { createCadDxfRouter } from './src/server/routes/cadDxfRoutes.ts';
 import { createSuburbStressRouter } from './src/server/routes/suburbStressRoutes.ts';
@@ -7920,6 +7921,9 @@ async function startServer() {
   });
 
   // ---------------------------------------------------------------------------
+  // PermitWise Liquor Siting Sensitive-Site Screening (WCLA Section 34(1)(e))
+  app.use(createLiquorSitingRouter(requireAuth({ structuredErrors: true }), planningLimiter));
+
   // PermitWise Feasibility Assessment Job Queue & Status Polling (PBI-034 / FEAT-PERM-001)
   // Asynchronous execution queue for multi-second GIS spatial analyses
   // ---------------------------------------------------------------------------
