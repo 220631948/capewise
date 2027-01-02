@@ -859,4 +859,85 @@ describe('agentStreamRoutes integration', () => {
       assert.equal(errBody.code, 'INVALID_CORRIDOR');
     });
   });
+
+  test('persists tenant-scoped planning agent activity on stream completion and cancellation', async () => {
+    const persisted: Array<{
+      tenantId: string;
+      entry: {
+        id: string;
+        toolInvoked: string;
+        status: string;
+        inputParamsSummary: string;
+        message: string;
+      };
+      meta?: { userId?: string; source?: string };
+    }> = [];
+
+    const fakeCreateEngine = (() => ({
+      run: async (
+        request: RunRequest,
+        _ctx: AgentToolContext,
+        onEvent?: AgentStreamCallback
+      ) => {
+        const result = makeFakeResult(request.query, request.center);
+        await onEvent?.({
+          type: 'step_complete',
+          runId: 'run-persist',
+          stepId: '1',
+          toolName: 'cct_zoning',
+          ok: true,
+          durationMs: 12,
+          evidenceCount: 1,
+          timestamp: new Date().toISOString(),
+        });
+        await onEvent?.({
+          type: 'done',
+          runId: 'run-persist',
+          result,
+          timestamp: new Date().toISOString(),
+        });
+        return result;
+      },
+    })) as unknown as NonNullable<AgentStreamRouteDeps['createEngine']>;
+
+    await withTestServer(
+      {
+        createEngine: fakeCreateEngine,
+        recordActivity: async (tenantId, entry, meta) => {
+          persisted.push({ tenantId, entry, meta });
+        },
+      },
+      async ({ baseUrl }) => {
+        const res = await fetch(`${baseUrl}/api/agent/stream`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-test-tenant': 'tenant-audit',
+            'x-test-user': 'planner-42',
+          },
+          body: JSON.stringify({
+            mode: 'run',
+            runId: 'run-audit-1',
+            query: 'Check zoning for Erf 4512',
+            center: { lng: 18.465, lat: -33.98 },
+            suburb: 'Claremont',
+            erfNo: '4512',
+          }),
+        });
+        assert.equal(res.status, 200);
+        await res.text();
+
+        assert.equal(persisted.length, 1);
+        assert.equal(persisted[0].tenantId, 'tenant-audit');
+        assert.equal(persisted[0].meta?.userId, 'planner-42');
+        assert.equal(persisted[0].meta?.source, 'agent_stream');
+        assert.equal(persisted[0].entry.id, 'stream-run-audit-1');
+        assert.equal(persisted[0].entry.toolInvoked, 'cct_zoning');
+        assert.equal(persisted[0].entry.status, 'success');
+        assert.match(persisted[0].entry.inputParamsSummary, /Erf 4512/);
+        assert.match(persisted[0].entry.message, /Claremont/);
+        assert(!persisted[0].entry.message.includes('tenant-audit'));
+      }
+    );
+  });
 });

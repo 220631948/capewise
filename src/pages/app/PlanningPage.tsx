@@ -904,12 +904,12 @@ export const PlanningPage: React.FC = () => {
               )}
             </div>
 
-            {/* Bounded agent activity & tool launcher panel */}
+            {/* Unified GeoAI streaming launcher & tenant activity panel */}
             <PlanningAgentLauncher
               implementedTools={agentToolCapabilities?.implemented}
-              deferredTools={agentToolCapabilities?.deferred}
               activities={agentActivities}
               selectedGeography={selectedGeography}
+              activeParcel={activeParcel}
               activeParcelCenter={
                 activeParcel
                   ? extractValidLngLat(activeParcel.center)
@@ -920,6 +920,9 @@ export const PlanningPage: React.FC = () => {
                   ? `Erf ${activeParcel.erfNumber || activeParcel.id} (${selectedGeography})`
                   : null
               }
+              onOpenOnMap={(navState) => {
+                navigate('/app/map', { state: navState });
+              }}
               onActivityRecorded={(activity) => {
                 setSessionAgentActivities((prev) => [activity, ...prev]);
               }}

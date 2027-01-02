@@ -51,6 +51,7 @@ import { BIGQUERY_MAX_BYTES_BILLED } from './bigqueryAnalyticsRoutes.ts';
 import {
   PLANNING_COMMUNITY_COLLECTION,
   PLANNING_CHANGE_COLLECTION,
+  PLANNING_AGENT_ACTIVITY_COLLECTION,
   createPlanningWorkspaceGetHandler,
   createPlanningCommunityPostHandler,
   createPlanningCommunityUpvoteHandler,
@@ -75,6 +76,7 @@ import {
   MAX_ACTIVITY_LOG_PER_TENANT,
   MAX_ACTIVITY_LOG_TENANTS,
 } from '../../services/planning/PlanningAgentRuntime.ts';
+import { REGISTERED_TOOL_NAMES } from '../../agent-core/tools/toolNames.ts';
 
 const FIXED_DATE = new Date('2026-12-27T12:00:00.000Z');
 
@@ -1071,4 +1073,70 @@ test('PlanningAgentRuntime enforces per-tenant ring buffer cap and LRU tenant ev
   assert.equal(PlanningAgentRuntime.getActivityLog('tenant-1').length, 0);
   assert.equal(PlanningAgentRuntime.getActivityLog('tenant-0').length, 2);
   assert.equal(PlanningAgentRuntime.getActivityLog(`tenant-${MAX_ACTIVITY_LOG_TENANTS}`).length, 1);
+});
+
+test('GET /api/planning/workspace loads durable tenant-scoped agentActivities from Firestore across restarts and exposes all 31 REGISTERED_TOOL_NAMES', async () => {
+  // Simulate a server restart where in-memory runtime logs are completely empty
+  PlanningAgentRuntime.clearActivityLogForTest();
+
+  const { db } = createMockFirestore({
+    [PLANNING_AGENT_ACTIVITY_COLLECTION]: {
+      'stream-run-alpha-1': {
+        id: 'stream-run-alpha-1',
+        tenantId: 'tenant-alpha',
+        timestamp: '2027-01-01T09:00:00.000Z',
+        action: 'Completed planning agent stream',
+        toolInvoked: 'spatial_buffer, flood_risk',
+        inputParamsSummary: '[Erf 4512 · Claremont] Due diligence',
+        status: 'success',
+        message: 'Completed 2 step(s) for Claremont',
+      },
+      'stream-run-alpha-2': {
+        id: 'stream-run-alpha-2',
+        tenantId: 'tenant-alpha',
+        timestamp: '2027-01-01T10:30:00.000Z',
+        action: 'Completed planning agent stream',
+        toolInvoked: 'coct_development_charges',
+        inputParamsSummary: 'Estimate CoCT development charges',
+        status: 'success',
+        message: 'Completed 1 step(s) for Sea Point',
+      },
+      'stream-run-beta-1': {
+        id: 'stream-run-beta-1',
+        tenantId: 'tenant-beta',
+        timestamp: '2027-01-01T11:00:00.000Z',
+        action: 'Completed planning agent stream',
+        toolInvoked: 'heritage_lookup',
+        inputParamsSummary: 'Beta secret parcel',
+        status: 'success',
+        message: 'Completed 1 step(s) for Bellville',
+      },
+    },
+  });
+
+  const { baseUrl } = await startTestServer({ db });
+  const res = await fetch(`${baseUrl}/api/planning/workspace?suburb=Sea+Point&tenantId=tenant-beta`);
+  assert.equal(res.status, 200);
+
+  const body = (await res.json()) as {
+    agentActivities: Array<{ id: string; toolInvoked: string; timestamp: string }>;
+    agentToolCapabilities: { implemented: string[]; deferred: string[] };
+  };
+
+  // Only tenant-alpha's persisted Firestore entries returned, sorted newest-first
+  assert.equal(body.agentActivities.length, 2);
+  assert.equal(body.agentActivities[0].id, 'stream-run-alpha-2');
+  assert.equal(body.agentActivities[1].id, 'stream-run-alpha-1');
+  assert(!JSON.stringify(body.agentActivities).includes('tenant-beta'));
+  assert(!JSON.stringify(body.agentActivities).includes('Beta secret parcel'));
+
+  // All 31 REGISTERED_TOOL_NAMES exposed with zero deferred tools
+  assert.equal(body.agentToolCapabilities.implemented.length, REGISTERED_TOOL_NAMES.size);
+  assert.equal(body.agentToolCapabilities.deferred.length, 0);
+  for (const toolName of REGISTERED_TOOL_NAMES) {
+    assert.ok(
+      body.agentToolCapabilities.implemented.includes(toolName),
+      `Expected ${toolName} in workspace agentToolCapabilities.implemented`,
+    );
+  }
 });

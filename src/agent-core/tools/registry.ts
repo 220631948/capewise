@@ -133,40 +133,9 @@ export type {
  * without updating this set fails loudly at engine creation rather than
  * silently never being plannable.
  */
-export const REGISTERED_TOOL_NAMES: ReadonlySet<string> = new Set<string>([
-  'spatial_buffer',
-  'spatial_corridor_buffer',
-  'spatial_intersection',
-  // createCctFeatureTools(deps) builds three tools sharing one factory
-  'cct_parcels',
-  'cct_zoning',
-  'cct_valuations',
-  'parcel_lookup',
-  'osm_query',
-  'osm_geocoder',
-  'stac_sentinel_ndvi',
-  'env_solar',
-  'env_airquality',
-  'gemini_area_summary',
-  'neighborhood_profile',
-  'tax_udz_simulator',
-  'evidence_compile',
-  'cct_comparables',
-  'flood_risk',
-  'development_precedent',
-  'heritage_lookup',
-  'development_pipeline',
-  'grid_capacity',
-  'infrastructure_siting_screen',
-  'coct_municipal_rates',
-  'bylaw_rag_search',
-  'valuation_estimate',
-  'site_assembly_evaluate',
-  'parcel_mcda_compare',
-  'coct_development_charges',
-  'permitwise_prescreen',
-  'parcel_potential_score',
-]);
+import { REGISTERED_TOOL_NAMES } from './toolNames';
+
+export { REGISTERED_TOOL_NAMES };
 
 /**
  * Dependency-free static inputSchema registry for every tool in

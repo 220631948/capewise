@@ -59,6 +59,9 @@
  *     synthetic Retreat fixtures, and ephemeral in-memory stores.
  *   - 2026-12-27: Replaced polynomial email regex in stripPopiaPii with a
  *     linear-time scanner to prevent ReDoS on repeated '%' inputs.
+ *   - 2027-01-01: Loaded tenant-scoped agentActivities from Firestore
+ *     (planning_agent_activities) and exposed all 31 REGISTERED_TOOL_NAMES
+ *     in agentToolCapabilities with zero deferred tools.
  *
  * AI AGENT NOTES:
  *   - Derive tenantId exclusively from req.auth.identity / decodedToken; never
@@ -87,6 +90,11 @@ import {
 } from '../../services/planning/HousingSuitabilityService.ts';
 import { InfrastructureDemandService } from '../../services/planning/InfrastructureDemandService.ts';
 import { PlanningAgentRuntime } from '../../services/planning/PlanningAgentRuntime.ts';
+import { REGISTERED_TOOL_NAMES } from '../../agent-core/tools/toolNames.ts';
+import {
+  PLANNING_AGENT_ACTIVITY_COLLECTION,
+  fetchPlanningAgentActivities,
+} from '../services/planningAgentActivityStore.ts';
 import { FifteenMinuteCityService } from '../../services/planning/FifteenMinuteCityService.ts';
 import type { AccessibilityScorecardRunner } from '../../services/urban/AccessibilityScorecardService.ts';
 import { CAPE_TOWN_MUNICIPAL_AREAS } from '../../utils/capeTownMunicipalSearch.ts';
@@ -112,6 +120,7 @@ import type {
 
 export const PLANNING_COMMUNITY_COLLECTION = 'planning_community_submissions';
 export const PLANNING_CHANGE_COLLECTION = 'planning_change_observations';
+export { PLANNING_AGENT_ACTIVITY_COLLECTION };
 
 const DEFAULT_SUBURB = 'Cape Town';
 const CAPE_TOWN_CBD_CENTER: [number, number] = [18.4241, -33.9249];
@@ -1140,18 +1149,27 @@ export function createPlanningWorkspaceGetHandler(
 
       // 2. Tenant-scoped Firestore reads + guarded BigQuery spatial summary + cached accessibility in parallel
       const db = deps.getDb();
-      const [communityResult, changeResult, bqSummary, accessibility] = await Promise.all([
-        fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
-        fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
-        queryBigQuerySpatialSummary(center, deps),
-        buildAccessibilityProfile(
-          center,
-          resolvedSuburb,
-          activeParcel,
-          deps.accessibilityScorecardService,
-          nowIso,
-        ),
-      ]);
+      const [communityResult, changeResult, persistedActivities, bqSummary, accessibility] =
+        await Promise.all([
+          fetchTenantCommunitySubmissions(db, verified.tenantId, resolvedSuburb),
+          fetchTenantChangeObservations(db, verified.tenantId, resolvedSuburb),
+          fetchPlanningAgentActivities(db, verified.tenantId),
+          queryBigQuerySpatialSummary(center, deps),
+          buildAccessibilityProfile(
+            center,
+            resolvedSuburb,
+            activeParcel,
+            deps.accessibilityScorecardService,
+            nowIso,
+          ),
+        ]);
+
+      const runtimeActivities = PlanningAgentRuntime.getActivityLog(verified.tenantId);
+      const seenActivityIds = new Set(persistedActivities.map((entry) => entry.id));
+      const mergedAgentActivities = [
+        ...persistedActivities,
+        ...runtimeActivities.filter((entry) => !seenActivityIds.has(entry.id)),
+      ].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
 
       // 3. Assemble studio payloads with explicit provenance
       const observatory = buildObservatoryMetrics(resolvedSuburb, suburbStats, bqSummary, nowIso);
@@ -1325,10 +1343,10 @@ export function createPlanningWorkspaceGetHandler(
             },
           },
         },
-        agentActivities: PlanningAgentRuntime.getActivityLog(verified.tenantId),
+        agentActivities: mergedAgentActivities,
         agentToolCapabilities: {
-          implemented: [...PlanningAgentRuntime.getToolCapabilities().implemented],
-          deferred: [...PlanningAgentRuntime.getToolCapabilities().deferred],
+          implemented: Array.from(REGISTERED_TOOL_NAMES),
+          deferred: [],
         },
       };
 
