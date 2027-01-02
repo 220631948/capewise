@@ -558,7 +558,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                 size="sm"
                 variant="default"
                 onClick={() => redirectToSignIn()}
-                className="text-[11px] min-h-[44px] px-3 bg-primary-500 hover:bg-primary-600 text-surface-50 shrink-0 cursor-pointer"
+                className="text-[11px] min-h-[44px] px-3 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary shrink-0 cursor-pointer"
               >
                 Sign In
               </Button>
@@ -737,7 +737,7 @@ export const PermitRightsMatrixView: React.FC<PermitRightsMatrixViewProps> = ({ 
                       size="sm"
                       variant="default"
                       onClick={() => setIsCheckoutOpen(true)}
-                      className="text-xs font-semibold min-h-[44px] px-4 bg-primary-500 hover:bg-primary-600 text-surface-50 cursor-pointer"
+                      className="text-xs font-semibold min-h-[44px] px-4 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary cursor-pointer"
                     >
                       <FileText className="w-3.5 h-3.5 mr-1.5" />
                       Get R450 Feasibility Dossier

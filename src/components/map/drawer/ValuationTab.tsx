@@ -299,7 +299,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
                     label: feature.erfNumber ? `ERF ${feature.erfNumber}` : undefined,
                   })
                 }
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Calculator className="h-3.5 w-3.5" aria-hidden />
                 <span>Open Rates Calculator</span>
@@ -317,7 +317,7 @@ export const ValuationTab: React.FC<DrawerTabComponentProps> = ({
                   erf: feature.erfNumber ?? null,
                   suburb: subjectParcelInput.suburb ?? null,
                 })}
-                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-600 text-surface-50 hover:bg-primary-700 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-3 py-2 rounded-lg border border-primary-500/30 bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Calculator className="h-3.5 w-3.5" aria-hidden />
                 <span>Open Rates Calculator</span>

@@ -188,7 +188,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
             </div>
             
             {!detectedService ? (
-              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50">
+              <Button onClick={handleDetect} disabled={isDetecting || !url} className="w-full bg-primary-fill hover:bg-primary-fill-hover h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-fg-on-primary">
                  {isDetecting ? 'Sensing Service Type...' : 'Analyze & Inject'}
               </Button>
             ) : (
@@ -293,7 +293,7 @@ export const AddLayerDialog: React.FC<{ onClose: () => void, onAdd: (source: any
               <Button 
                 onClick={handleUploadSubmit} 
                 disabled={!uploadFile || isImporting || !uploadName.trim() || !profile} 
-                className="w-full bg-primary-500 hover:bg-primary-600 h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-surface-50"
+                className="w-full bg-primary-fill hover:bg-primary-fill-hover h-11 font-bold text-xs rounded-lg shadow-lg shadow-primary-500/10 transition-colors text-fg-on-primary"
               >
                  {isImporting ? 'Validating & Uploading...' : 'Upload & Validate Layer'}
               </Button>

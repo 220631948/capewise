@@ -119,7 +119,7 @@ export const Map3DPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setBrowseMode('general')}
-                  className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 bg-primary-600 hover:bg-primary-700 text-surface-50 dark:text-surface-900 text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                  className="inline-flex min-h-[44px] items-center justify-center px-4 py-2 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary text-xs font-bold rounded-xl transition-colors shadow-md cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                 >
                   Switch to General Browse Mode
                 </button>

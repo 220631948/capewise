@@ -1007,7 +1007,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                         className={cn(
                           "min-h-[44px] px-1.5 rounded-xl text-xs tabular-nums font-mono font-bold transition-colors border cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring flex items-center justify-center",
                           bufferRadiusMeters === preset
-                            ? "bg-primary-600 text-surface-50 border-primary-400 shadow-md shadow-primary-600/30"
+                            ? "bg-primary-fill text-fg-on-primary border-primary-400 shadow-md shadow-primary-600/30"
                             : "bg-muted text-fg-secondary border-border-control hover:bg-muted"
                         )}
                       >
@@ -1221,7 +1221,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                           <div className="flex items-center gap-2.5 min-w-0">
                             <div className={cn(
                               "w-4 h-4 rounded border flex items-center justify-center shrink-0",
-                              isChecked ? "bg-primary-600 border-primary-500 text-surface-50" : "border-border-default bg-elevated"
+                              isChecked ? "bg-primary-fill border-primary-500 text-fg-on-primary" : "border-border-default bg-elevated"
                             )} aria-hidden="true">
                               {isChecked && <Check className="w-3 h-3" />}
                             </div>
@@ -1306,7 +1306,7 @@ export const ArcGisSpatialGeoprocessingHUD: React.FC<ArcGisSpatialGeoprocessingH
                   isConfirmingDeal
                 }
                 aria-describedby={isDemoFixtureData ? 'geoprocessing-demo-deal-gate' : undefined}
-                className="min-h-[44px] bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                className="min-h-[44px] bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold text-xs h-11 px-4 rounded-xl shadow-lg shadow-primary-600/30 w-full sm:w-auto cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 border-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
               >
                 <Briefcase className="w-3.5 h-3.5 mr-1.5" />
                 {isConfirmingDeal ? 'Confirming Overlap…' : `+ Create Deal (${aggregateMetrics.count})`}

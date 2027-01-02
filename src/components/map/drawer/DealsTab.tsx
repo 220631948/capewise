@@ -313,7 +313,7 @@ export const DealsTab: React.FC<DrawerTabComponentProps> = ({
               type="button"
               size="sm"
               onClick={() => setIsAddDealOpen(true)}
-              className="w-full min-h-[44px] text-xs bg-primary-600 hover:bg-primary-700 text-surface-50 font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+              className="w-full min-h-[44px] text-xs bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-semibold flex items-center justify-center gap-2 cursor-pointer shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               <Plus className="h-4 w-4" />
               <span>+ Add Acquisition Deal</span>

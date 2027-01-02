@@ -870,7 +870,7 @@ Ground every point in actual DMS 2015 and MPBL Section 99 criteria. Include expl
             onClick={() => handleStepChange(s.num)}
             className={`flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap min-h-[44px] shrink-0 transition-[background-color,color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.97] cursor-pointer ${
               currentStep === s.num
-                ? 'bg-primary-600 text-surface-50 shadow-xs'
+                ? 'bg-primary-fill text-fg-on-primary shadow-xs'
                 : currentStep > s.num
                 ? 'bg-primary-50 dark:bg-primary-950/40 text-primary-700 dark:text-primary-300'
                 : 'bg-muted text-fg-secondary'

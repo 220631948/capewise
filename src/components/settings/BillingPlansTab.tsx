@@ -1121,7 +1121,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               onClick={() => setBillingCycle('monthly')}
               className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                 billingCycle === 'monthly'
-                  ? 'bg-primary-600 text-fg-on-primary shadow-xs'
+                  ? 'bg-primary-fill text-fg-on-primary shadow-xs'
                   : 'text-fg-secondary hover:text-fg-primary'
               }`}
             >
@@ -1134,7 +1134,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
               onClick={() => setBillingCycle('annual')}
               className={`inline-flex items-center gap-1.5 min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)] ${
                 billingCycle === 'annual'
-                  ? 'bg-primary-600 text-fg-on-primary shadow-xs'
+                  ? 'bg-primary-fill text-fg-on-primary shadow-xs'
                   : 'text-fg-secondary hover:text-fg-primary'
               }`}
             >
@@ -1182,7 +1182,7 @@ export const BillingPlansTab: React.FC<BillingPlansTabProps> = ({
                     {isHighlighted && !isCurrent && (
                       <span
                         data-testid={`plan-highlighted-badge-${plan.id}`}
-                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-600 text-fg-on-primary"
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-primary-fill text-fg-on-primary"
                       >
                         Selected
                       </span>

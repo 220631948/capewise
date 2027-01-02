@@ -1079,7 +1079,7 @@ export const FeasibilityDossierExportModal: React.FC<FeasibilityDossierExportMod
                 size="sm"
                 onClick={handleDownloadVectorPdf}
                 disabled={isGenerating || Boolean(generationError) || !dossier || isDownloadingPdf}
-                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold cursor-pointer"
+                className="min-h-[44px] text-xs flex items-center gap-1.5 bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold cursor-pointer"
               >
                 {isDownloadingPdf ? (
                   <>

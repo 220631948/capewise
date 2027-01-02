@@ -196,7 +196,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'line'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-fill text-fg-on-primary shadow-md font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Line Distance"
@@ -211,7 +211,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'polygon'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-fill text-fg-on-primary shadow-md font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Freeform Site Polygon"
@@ -226,7 +226,7 @@ export const SiteMeasurementHUD: React.FC<SiteMeasurementHUDProps> = ({
           className={cn(
             "min-h-[44px] px-2.5 flex items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition-[color,background-color,border-color,opacity,transform] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring",
             activeMode === 'square'
-              ? "bg-primary-600 text-surface-50 shadow-md font-bold"
+              ? "bg-primary-fill text-fg-on-primary shadow-md font-bold"
               : "text-fg-secondary hover:text-fg-primary hover:bg-muted/60"
           )}
           title="Draw Rectangular Site Boundary"

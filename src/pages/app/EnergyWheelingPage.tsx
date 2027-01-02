@@ -842,7 +842,7 @@ export function EnergyWheelingPage() {
                           className={cn(
                             'min-h-[44px] rounded-lg border text-sm font-semibold transition-colors focus-ring',
                             voltageLevel === tier
-                              ? 'border-primary-600 bg-primary-600 text-surface-50'
+                              ? 'border-primary-600 bg-primary-fill text-fg-on-primary'
                               : 'border-border-subtle bg-muted text-fg-primary hover:bg-muted',
                           )}
                         >

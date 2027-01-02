@@ -539,7 +539,7 @@ export const ComparableSalesPanel: React.FC<ComparableSalesPanelProps> = ({
               className={cn(
                 'w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold transition-colors min-h-[44px] cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
                 sameZoningOnly
-                  ? 'bg-primary-600 text-surface-50 border-primary-700'
+                  ? 'bg-primary-fill text-fg-on-primary border-primary-700'
                   : 'bg-elevated border-border-control text-fg-secondary hover:bg-muted'
               )}
               aria-pressed={sameZoningOnly}

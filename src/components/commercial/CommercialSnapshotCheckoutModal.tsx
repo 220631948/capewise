@@ -591,7 +591,7 @@ export const CommercialSnapshotCheckoutModal: React.FC<CommercialSnapshotCheckou
                     <a
                       href={pilotFallbackHref}
                       data-testid="checkout-psp-pilot-link"
-                      className="inline-flex items-center justify-center min-h-[44px] mt-3 px-4 rounded-lg bg-primary-600 hover:bg-primary-700 text-xs font-semibold text-surface-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                      className="inline-flex items-center justify-center min-h-[44px] mt-3 px-4 rounded-lg bg-primary-fill hover:bg-primary-fill-hover text-xs font-semibold text-fg-on-primary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
                     >
                       Request dossier on pilot form
                     </a>

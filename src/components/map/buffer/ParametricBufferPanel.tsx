@@ -299,7 +299,7 @@ export const ParametricBufferPanel: React.FC<ParametricBufferPanelProps> = ({
             className={cn(
               'inline-flex flex-1 min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
               canGenerate
-                ? 'bg-primary-600 text-surface-50 hover:bg-primary-500 shadow-md cursor-pointer'
+                ? 'bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover shadow-md cursor-pointer'
                 : 'bg-muted text-fg-secondary dark:text-surface-500 cursor-not-allowed'
             )}
           >

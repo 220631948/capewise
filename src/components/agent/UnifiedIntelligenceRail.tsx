@@ -829,7 +829,7 @@ export const UnifiedIntelligenceRail: React.FC<UnifiedIntelligenceRailProps> = (
                   size="sm"
                   onClick={() => void executeQuery(query)}
                   disabled={!query.trim()}
-                  className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1 bg-primary-500 hover:bg-primary-600 text-surface-50"
+                  className="h-8 px-2.5 text-xs rounded-lg flex items-center gap-1"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   <span>Run</span>

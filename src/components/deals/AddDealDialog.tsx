@@ -787,7 +787,7 @@ const AddDealDialogInner: React.FC<
                 disabled={isSubmitting}
                 aria-busy={isSubmitting}
                 onClick={(e) => handleSubmit(e, true)}
-                className="bg-primary-600 hover:bg-primary-500 text-surface-50 font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
+                className="bg-primary-fill hover:bg-primary-fill-hover text-fg-on-primary font-bold text-xs cursor-pointer inline-flex items-center gap-1.5 shadow-md shadow-primary-600/20"
               >
                 <span>{isSubmitting ? 'Saving…' : 'Save & View Pipeline'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />

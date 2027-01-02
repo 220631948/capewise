@@ -96,7 +96,7 @@ export function SolarPage() {
             </TabsTrigger>
             <TabsTrigger value="wheeling" className="text-sm font-medium min-h-[44px]">
               <span className="flex items-center gap-1.5">
-                <span className="h-3 w-3 rounded-full bg-primary-600 text-surface-50 flex items-center justify-center text-[10px]">W</span>
+                <span className="h-3 w-3 rounded-full bg-primary-fill text-fg-on-primary flex items-center justify-center text-[10px]">W</span>
                 Wheeling
               </span>
             </TabsTrigger>
