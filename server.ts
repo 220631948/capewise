@@ -527,6 +527,7 @@ import { createEngine, parseCorridorInput } from './src/agent-core/index.ts';
 import { createAgentStreamHandlers } from './src/server/routes/agentStreamRoutes.ts';
 import { retrieveBylawsAndNotes } from './src/server/rag/lexicalRagService.ts';
 import { createAgentGeocoderAdapter } from './src/server/services/geocodingAdapter.ts';
+import { createAgentParcelLookupAdapter } from './src/server/services/parcelLookupAdapter.ts';
 import { ReportSealStore, type ReportSealStoreDeps } from "./src/services/reports/ReportSealStore.ts";
 import type { ReportSealRecord } from './src/services/reports/types.ts';
 import { deriveShortCode, createReportSealRecord } from "./src/services/reports/ReportSealEngine.ts";
@@ -5666,6 +5667,7 @@ async function startServer() {
         fetch: globalThis.fetch.bind(globalThis),
         now: () => new Date(),
         newId: () => crypto.randomUUID(),
+        parcelLookup: createAgentParcelLookupAdapter(),
         geocoder: createAgentGeocoderAdapter(),
         bylawRagSearch: async (ragInput, ragCtx) => {
           const ragResult = await retrieveBylawsAndNotes(
@@ -5720,6 +5722,7 @@ async function startServer() {
   // --- AGENT STREAMING, FINGERPRINTED REPLAY & CANCELLATION (ADR-0016 / D16) ---
   const agentStreamHandlers = createAgentStreamHandlers({
     createEngine,
+    parcelLookup: createAgentParcelLookupAdapter(),
     geocoder: createAgentGeocoderAdapter(),
     bylawRagSearch: async (ragInput, ragCtx) => {
       const ragResult = await retrieveBylawsAndNotes(

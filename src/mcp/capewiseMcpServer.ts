@@ -69,6 +69,8 @@
  *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
  *     gemini_area_summary, and all capewise:// resource templates through the shared
  *     live-first cadastre resolver with fail-closed demo gating.
+ *   - 2027-01-01: Replaced local createMcpParcelLookup and scrubPayloadDeep with
+ *     the shared src/server/services/parcelLookupAdapter.ts adapter.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -93,7 +95,6 @@ import {
   type AgentEngineDeps,
   type AgentToolContext,
   type CapeWiseTool,
-  type Feature,
   type HostResolver,
 } from '../agent-core/index.ts';
 import {
@@ -103,10 +104,13 @@ import {
 } from '../source_connectors/cctOpenDataClient.ts';
 import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
 import {
+  createAgentParcelLookupAdapter,
+  scrubPayloadDeep,
+} from '../server/services/parcelLookupAdapter.ts';
+import {
   DEMO_CADASTRE_PROVENANCE_FIELDS,
   listGatedDemoParcels,
   resolveDossierIdentity,
-  resolveParcelByCoords,
   resolveParcelByErf,
   resolveSuburbContext,
   resolveSuburbList,
@@ -140,7 +144,6 @@ import {
   isIndustrialQuarantined,
   SMALL_SAMPLE_SUPPRESSION_THRESHOLD,
 } from '../services/suburbStressService.ts';
-import { geminiService } from '../services/geminiService.ts';
 import { jsonSchemaToZodShape, assertSpatialInputsValid } from './jsonSchemaToZod.ts';
 import {
   COCT_AGOL_LAYERS,
@@ -580,80 +583,6 @@ export function buildAgentToolContext(
   };
 }
 
-/**
- * Recursively scrubs owner and personal identifier fields from outbound MCP
- * parcel and dossier payloads via geminiService.scrubParcelData.
- */
-function scrubPayloadDeep<T>(value: T, depth = 0): T {
-  if (depth > 8 || value === null || value === undefined || typeof value !== 'object') {
-    return value;
-  }
-  if (Array.isArray(value)) {
-    return value.map((item) => scrubPayloadDeep(item, depth + 1)) as unknown as T;
-  }
-  const scrubbed = geminiService.scrubParcelData(value as Record<string, unknown>) as Record<
-    string,
-    unknown
-  >;
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(scrubbed)) {
-    out[k] = scrubPayloadDeep(v, depth + 1);
-  }
-  return out as T;
-}
-
-function createMcpParcelLookup(
-  resolverDeps: LiveCadastreResolverDeps,
-): NonNullable<AgentEngineDeps['parcelLookup']> {
-  return async (input) => {
-    if (input.lngLat) {
-      const [lng, lat] = assertValidCoordinates(input.lngLat[0], input.lngLat[1]);
-      const byCoords = await resolveParcelByCoords(lng, lat, resolverDeps);
-      if (byCoords) {
-        const scrubbedProps = scrubPayloadDeep(byCoords.feature.properties);
-        return {
-          type: 'Feature',
-          id: byCoords.feature.id,
-          geometry: byCoords.feature.geometry,
-          properties: byCoords.isDemoFixture
-            ? { ...scrubbedProps, ...DEMO_CADASTRE_PROVENANCE_FIELDS }
-            : { ...scrubbedProps, provenance: byCoords.provenance },
-        } as Feature;
-      }
-    }
-
-    if (input.erfNo && input.erfNo.trim().length > 0) {
-      const cleanErf = input.erfNo.trim();
-      const byErf = await resolveParcelByErf(cleanErf, resolverDeps);
-      if (byErf) {
-        if (byErf.coordinates) {
-          assertValidCoordinates(byErf.coordinates[0], byErf.coordinates[1]);
-        }
-        const scrubbedProps = scrubPayloadDeep(byErf.rawProperties);
-        return {
-          type: 'Feature',
-          id: byErf.id,
-          geometry: byErf.geometry,
-          properties: byErf.isDemoFixture
-            ? {
-                ...scrubbedProps,
-                erfNumber: byErf.erfNumber,
-                ...(byErf.coordinates ? { center: byErf.coordinates } : {}),
-                ...DEMO_CADASTRE_PROVENANCE_FIELDS,
-              }
-            : {
-                ...scrubbedProps,
-                erfNumber: byErf.erfNumber,
-                provenance: byErf.provenance,
-              },
-        } as Feature;
-      }
-    }
-
-    return null;
-  };
-}
-
 function getStatutoryDisclaimerForTool(toolName: string): string | null {
   switch (toolName) {
     case 'heritage_lookup':
@@ -852,7 +781,10 @@ export function createCapewiseMcpServerWithDeps(
     resolveHost,
     now: () => new Date(),
     newId: () => crypto.randomUUID(),
-    parcelLookup: createMcpParcelLookup(resolverDeps),
+    parcelLookup: createAgentParcelLookupAdapter({
+      resolverDeps,
+      assertCoordinates: assertValidCoordinates,
+    }),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
     geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
   };

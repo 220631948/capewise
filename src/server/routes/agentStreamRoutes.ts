@@ -64,6 +64,7 @@ import {
 } from '../../agent-core/index.ts';
 import type { AuthedRequest } from '../authGuard.ts';
 import { createAgentGeocoderAdapter } from '../services/geocodingAdapter.ts';
+import { createAgentParcelLookupAdapter } from '../services/parcelLookupAdapter.ts';
 
 export const AGENT_SESSION_TTL_MS = 5 * 60 * 1000;
 
@@ -111,6 +112,7 @@ export interface AgentStreamRouteDeps {
   ttlMs?: number;
   bylawRagSearch?: AgentEngineDeps['bylawRagSearch'];
   geocoder?: AgentEngineDeps['geocoder'];
+  parcelLookup?: AgentEngineDeps['parcelLookup'];
 }
 
 export function sanitizeStreamQuery(raw: unknown): string {
@@ -539,6 +541,7 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         now: () => new Date(now()),
         newId: () => crypto.randomUUID(),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
+        parcelLookup: deps.parcelLookup ?? createAgentParcelLookupAdapter(),
         geocoder:
           deps.geocoder ?? createAgentGeocoderAdapter({ fetchImpl: abortableFetch }),
         resolveHost,
