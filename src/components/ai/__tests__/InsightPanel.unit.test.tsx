@@ -376,4 +376,146 @@ describe('InsightPanel cancellation, race protection, and aiProvider updates', (
       env.cleanup();
     }
   });
+
+  it('builds ragContext from ParcelRecord, renders GroundingCitationsBar, resets stale citations, and shows fallback indicator in local mode', async () => {
+    const env = setupJsdom();
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(env.container);
+
+    const prevFetch = globalThis.fetch;
+    const prevStream = geminiService.streamParcelInsights;
+    const prevLocalStream = geminiService.streamLocalParcelInsights;
+
+    const capturedRagContexts: Array<Record<string, unknown> | undefined> = [];
+    let callIdx = 0;
+
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ results: [{ elevation: 30 }], places: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })) as typeof fetch;
+
+    geminiService.streamParcelInsights = (async function* (parcel, _context, opts) {
+      callIdx += 1;
+      capturedRagContexts.push(opts?.ragContext as Record<string, unknown> | undefined);
+      if (parcel.id === 'erf-rag-A' && callIdx === 1) {
+        opts?.onGroundingCitations?.([
+          {
+            type: 'bylaw',
+            id: 'DMS-GR4-S40',
+            source: 'CoCT DMS Item 40',
+            title: 'General Residential Subzoning GR4',
+          },
+        ]);
+      }
+      yield `Grounded synthesis for ${parcel.id} (run ${callIdx})`;
+    }) as typeof geminiService.streamParcelInsights;
+
+    geminiService.streamLocalParcelInsights = (async function* (parcel) {
+      yield `Local heuristic synthesis for ${parcel.id}`;
+    }) as typeof geminiService.streamLocalParcelInsights;
+
+    const parcelA = {
+      id: 'erf-rag-A',
+      erfNumber: '1042',
+      suburb: 'Sea Point',
+      zoning: 'GR4',
+      center: { lat: -33.9145, lng: 18.3912 },
+    } as unknown as ParcelRecord;
+
+    const parcelB = {
+      id: 'erf-rag-B',
+      erfNumber: '2055',
+      suburb: 'Claremont',
+      zoning: 'SR1',
+      center: { lat: -33.9801, lng: 18.4651 },
+    } as unknown as ParcelRecord;
+
+    try {
+      await act(async () => {
+        root.render(React.createElement(InsightPanel, { feature: parcelA }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      assert.strictEqual(capturedRagContexts.length, 1);
+      assert.strictEqual(capturedRagContexts[0]?.erfNumber, '1042');
+      assert.strictEqual(capturedRagContexts[0]?.suburb, 'Sea Point');
+      assert.strictEqual(capturedRagContexts[0]?.currentZoning, 'GR4');
+      assert.deepStrictEqual(capturedRagContexts[0]?.zoningCodes, ['GR4']);
+      assert.deepStrictEqual(capturedRagContexts[0]?.center, [18.3912, -33.9145]);
+
+      // GroundingCitationsBar renders for grounded Gemini response
+      const citationBtn = env.container.querySelector(
+        '[data-testid="grounding-citations-list"] button',
+      ) as HTMLButtonElement;
+      assert.ok(citationBtn, 'GroundingCitationsBar must render citation chip for grounded response');
+      assert.ok(citationBtn.textContent?.includes('CoCT DMS Item 40'));
+
+      await act(async () => {
+        citationBtn.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true }));
+      });
+      const detail = env.container.querySelector('[data-testid="grounding-citation-detail"]');
+      assert.ok(detail?.textContent?.includes('General Residential Subzoning GR4'));
+
+      // Clicking Regenerate clears stale citations
+      const regenBtn = env.container.querySelector(
+        'button[aria-label="Regenerate Insight"]',
+      ) as HTMLButtonElement;
+      assert.ok(regenBtn, 'Regenerate button must be present');
+      await act(async () => {
+        regenBtn.dispatchEvent(new env.dom.window.MouseEvent('click', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      assert.strictEqual(
+        env.container.querySelector('[data-testid="grounding-citations-list"]'),
+        null,
+        'Stale citations must be cleared on regenerate when new run returns no citations',
+      );
+
+      // Switching to Parcel B builds fresh ragContext for Parcel B
+      await act(async () => {
+        root.render(React.createElement(InsightPanel, { feature: parcelB }));
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      assert.strictEqual(capturedRagContexts[capturedRagContexts.length - 1]?.erfNumber, '2055');
+      assert.strictEqual(capturedRagContexts[capturedRagContexts.length - 1]?.suburb, 'Claremont');
+      assert.deepStrictEqual(capturedRagContexts[capturedRagContexts.length - 1]?.zoningCodes, ['SR1']);
+
+      // Switching engine to Local Heuristic displays deterministic fallback indicator
+      const engineSelect = env.container.querySelector(
+        '#insight-engine-select',
+      ) as HTMLSelectElement;
+      assert.ok(engineSelect, 'Engine select must be present');
+      await act(async () => {
+        const nativeSetter = Object.getOwnPropertyDescriptor(
+          env.dom.window.HTMLSelectElement.prototype,
+          'value',
+        )?.set;
+        nativeSetter?.call(engineSelect, 'local');
+        engineSelect.dispatchEvent(new env.dom.window.Event('change', { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 20));
+      });
+
+      const fallbackBanner = env.container.querySelector(
+        '[data-testid="deterministic-fallback-indicator"]',
+      );
+      assert.ok(
+        fallbackBanner,
+        'GroundingCitationsBar must show deterministic fallback indicator in local heuristic mode',
+      );
+      assert.ok(env.container.textContent?.includes('Local heuristic synthesis for erf-rag-B'));
+    } finally {
+      globalThis.fetch = prevFetch;
+      geminiService.streamParcelInsights = prevStream;
+      geminiService.streamLocalParcelInsights = prevLocalStream;
+      await act(async () => {
+        root.unmount();
+      });
+      env.cleanup();
+    }
+  });
 });

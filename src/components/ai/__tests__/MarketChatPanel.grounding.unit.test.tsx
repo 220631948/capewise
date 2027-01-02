@@ -281,6 +281,89 @@ describe('MarketChatPanel Stop button and interactive citations', () => {
       geminiService.streamMarketChat = origStream;
     }
   });
+
+  it('passes viewport ragContext to streamMarketChat, renders GroundingCitationsBar per assistant message, and opens citation details on click', async () => {
+    let capturedRagContext: Record<string, unknown> | undefined;
+
+    const origStream = geminiService.streamMarketChat;
+    geminiService.streamMarketChat = async function* (_query, _stats, _signal, options) {
+      capturedRagContext = options?.ragContext as Record<string, unknown> | undefined;
+      options?.onGroundingCitations?.([
+        {
+          type: 'bylaw',
+          id: 'DMS-GR4-S40',
+          source: 'CoCT DMS Item 40',
+          title: 'General Residential Subzoning GR4 bulk and height rules',
+        },
+        {
+          type: 'workspace',
+          id: 'note-1001',
+          source: 'workspace:property_note:erf-1001',
+          title: 'Pre-application density consultation',
+        },
+      ]);
+      yield 'Visible GR4 parcels in Sea Point permit denser residential development under CoCT DMS Item 40.';
+    };
+
+    try {
+      await withDom(async ({ container, mount }) => {
+        await mount(
+          React.createElement(MarketChatPanel, {
+            onClose: () => {},
+            viewportStats: {
+              parcelCount: 2,
+              center: [18.3912, -33.9145],
+              topZoningCategories: [{ name: 'GR4', count: 2 }],
+              topSuburbs: [{ name: 'Sea Point', count: 2 }],
+            },
+            getVisibleFeatures: () => [
+              { PRTY_NMBR: '1001', OFC_SBRB_NAME: 'Sea Point', ZONING: 'GR4' },
+              { PRTY_NMBR: '1002', OFC_SBRB_NAME: 'Sea Point', ZONING: 'MU2' },
+            ],
+          })
+        );
+
+        const input = container.querySelector('input') as HTMLInputElement;
+        const form = container.querySelector('form') as HTMLFormElement;
+
+        await act(async () => {
+          setInputValue(input, 'Do visible parcels allow denser residential development?');
+        });
+        await act(async () => {
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await act(async () => {
+          await new Promise((r) => setTimeout(r, 15));
+        });
+
+        assert.ok(capturedRagContext, 'MarketChatPanel must pass ragContext to streamMarketChat');
+        assert.equal(capturedRagContext?.query, 'Do visible parcels allow denser residential development?');
+        assert.deepEqual(capturedRagContext?.zoningCodes, ['GR4', 'MU2']);
+        assert.equal(capturedRagContext?.suburb, 'Sea Point');
+        assert.deepEqual(capturedRagContext?.center, [18.3912, -33.9145]);
+
+        const citationsRegion = container.querySelector('[aria-label="Verified grounding sources"]');
+        assert.ok(citationsRegion, 'GroundingCitationsBar region must render under grounded assistant message');
+
+        const citationButtons = Array.from(
+          container.querySelectorAll('[data-testid="grounding-citations-list"] button')
+        ) as HTMLButtonElement[];
+        assert.equal(citationButtons.length, 2, 'Both bylaw and workspace citation chips must render');
+        assert.ok(citationButtons[0].textContent?.includes('CoCT DMS Item 40'));
+
+        await act(async () => {
+          citationButtons[0].click();
+        });
+
+        const detail = container.querySelector('[data-testid="grounding-citation-detail"]');
+        assert.ok(detail, 'Clicking a citation chip must open citation details');
+        assert.ok(detail.textContent?.includes('General Residential Subzoning GR4 bulk and height rules'));
+        assert.ok(detail.textContent?.includes('Ref: DMS-GR4-S40'));
+      });
+    } finally {
+      geminiService.streamMarketChat = origStream;
+    }
+  });
 });
 
 describe('streamLocalMarketChat deterministic viewport grounding', () => {

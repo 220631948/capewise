@@ -43,6 +43,9 @@
  *   - 2026-12-30: Forwarded AbortSignal from useParcelAsyncFetch onSettled
  *     into geminiService.streamParcelInsights so parcel switches, provider
  *     changes, and unmounts cancel in-flight /api/gemini requests.
+ *   - 2027-01-01: Wired ParcelRecord ragContext construction, GroundingCitationsBar
+ *     rendering, deterministic fallback banner state, and stale-citation resets
+ *     on parcel change, engine toggle, and regenerate.
  *   - 2026-12-25: Adopted shared useParcelAsyncFetch hook for abortable
  *     `/api/maps/*` context fetches, included `aiProvider` in regeneration
  *     dependencies, guarded `setStream` with abort and request-sequence checks,
@@ -63,11 +66,17 @@ import { Sparkles, RefreshCw } from 'lucide-react';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import type { ParcelRecord } from '@/types/domain';
-import { geminiService } from '@/services/geminiService';
+import {
+  geminiService,
+  type GenerateTextRagContext,
+  type GroundingCitation,
+} from '@/services/geminiService';
 import { useParcelAsyncFetch } from '@/hooks/useParcelAsyncFetch';
 import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { isValidWgs84Point } from '@/utils/marketChatViewport';
 import { AIStreamingText } from './AIStreamingText';
 import { AiProviderBadge } from './AiProviderBadge';
+import { GroundingCitationsBar } from './GroundingCitationsBar';
 import type { AiProvider } from '@/lib/firebaseAi';
 
 interface InsightPanelProps {
@@ -88,8 +97,50 @@ interface MapsInsightContext {
   }>;
 }
 
+function buildParcelRagContext(parcel: ParcelRecord): GenerateTextRagContext {
+  const erfNumber = String(parcel.erfNumber || parcel.id || '').trim();
+  const suburb = typeof parcel.suburb === 'string' ? parcel.suburb.trim() : '';
+  const zoning = typeof parcel.zoning === 'string' ? parcel.zoning.trim() : '';
+
+  const queryParts = ['Parcel zoning and bylaw synthesis'];
+  if (erfNumber) queryParts.push(`Erf ${erfNumber}`);
+  if (suburb) queryParts.push(suburb);
+  if (zoning) queryParts.push(zoning.toUpperCase());
+
+  const ragContext: GenerateTextRagContext = {
+    enabled: true,
+    query: queryParts.join(' · ').slice(0, 500),
+    includeBylaws: true,
+    includeWorkspaceNotes: true,
+  };
+
+  if (erfNumber) {
+    ragContext.erfNumber = erfNumber.slice(0, 64);
+  }
+  if (suburb) {
+    ragContext.suburb = suburb.slice(0, 80);
+  }
+  if (zoning) {
+    const upperZoning = zoning.toUpperCase();
+    ragContext.currentZoning = upperZoning;
+    ragContext.zoningCodes = [upperZoning];
+  }
+
+  if (parcel.center) {
+    const lng = Array.isArray(parcel.center) ? parcel.center[0] : parcel.center.lng;
+    const lat = Array.isArray(parcel.center) ? parcel.center[1] : parcel.center.lat;
+    if (typeof lng === 'number' && typeof lat === 'number' && isValidWgs84Point(lng, lat)) {
+      ragContext.center = [lng, lat];
+    }
+  }
+
+  return ragContext;
+}
+
 export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationResult, riskAssessment }) => {
   const [stream, setStream] = useState<AsyncGenerator<string, void, unknown> | null>(null);
+  const [citations, setCitations] = useState<GroundingCitation[]>([]);
+  const [isFallback, setIsFallback] = useState(false);
   const [engine, setEngine] = useState<'gemini' | 'local'>('gemini');
   const [aiProvider, setAiProvider] = useState<AiProvider>('proxy');
   const activeRequestIdRef = useRef(0);
@@ -127,6 +178,8 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
     onStart: (requestId) => {
       activeRequestIdRef.current = requestId;
       setStream(null);
+      setCitations([]);
+      setIsFallback(false);
     },
     fetcher: async (signal) => {
       let solarData: {
@@ -208,6 +261,7 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
         return;
       }
 
+      const activeFeature = featureRef.current;
       const context = {
         valuationResult: valuationRef.current,
         riskAssessment: riskRef.current,
@@ -216,13 +270,33 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
         nearbyPlaces: data?.nearbyPlaces ?? [],
       };
 
-      const insightStream =
-        engineRef.current === 'gemini'
-          ? geminiService.streamParcelInsights(featureRef.current, context, {
-              provider: aiProviderRef.current,
-              signal,
-            })
-          : geminiService.streamLocalParcelInsights(featureRef.current, context);
+      if (engineRef.current === 'local') {
+        setCitations([]);
+        setIsFallback(true);
+        setStream(geminiService.streamLocalParcelInsights(activeFeature, context));
+        return;
+      }
+
+      setIsFallback(false);
+      const ragContext = buildParcelRagContext(activeFeature);
+      const insightStream = geminiService.streamParcelInsights(activeFeature, context, {
+        provider: aiProviderRef.current,
+        signal,
+        ragContext,
+        onGroundingCitations: (nextCitations) => {
+          if (signal.aborted || requestId !== activeRequestIdRef.current) {
+            return;
+          }
+          setCitations(nextCitations);
+        },
+        onFallback: () => {
+          if (signal.aborted || requestId !== activeRequestIdRef.current) {
+            return;
+          }
+          setCitations([]);
+          setIsFallback(true);
+        },
+      });
 
       setStream(insightStream);
     },
@@ -230,6 +304,8 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
 
   const generateInsight = useCallback(() => {
     setStream(null);
+    setCitations([]);
+    setIsFallback(false);
     refetch();
   }, [refetch]);
 
@@ -274,7 +350,14 @@ export const InsightPanel: React.FC<InsightPanelProps> = ({ feature, valuationRe
       </div>
       <div className="p-4">
         {stream ? (
-          <AIStreamingText streamGenerator={stream} onRetry={generateInsight} />
+          <>
+            <AIStreamingText streamGenerator={stream} onRetry={generateInsight} />
+            <GroundingCitationsBar
+              citations={citations}
+              isFallback={isFallback}
+              className="mt-3"
+            />
+          </>
         ) : (
           <div className="text-xs text-fg-secondary italic">
             {loadingContext ? "Gathering Google Maps API context (Solar, Places)..." : "Initializing AI synthesis..."}
