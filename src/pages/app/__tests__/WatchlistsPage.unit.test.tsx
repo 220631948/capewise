@@ -79,6 +79,7 @@ interface DomHarness {
     options?: {
       suburbFetcher?: () => Promise<string[]>;
       onMapNavigate?: (url: string) => void;
+      onMapState?: (state: unknown) => void;
       monitorRunner?: (watchlistId: string) => Promise<{
         checkedWatchlists: number;
         createdMatchLogs: number;
@@ -183,6 +184,7 @@ async function withDom(fn: (h: DomHarness) => Promise<void>): Promise<void> {
         const loc = useLocation();
         const fullUrl = `${loc.pathname}${loc.search}`;
         options?.onMapNavigate?.(fullUrl);
+        options?.onMapState?.(loc.state);
         return ReactMod.createElement('div', { 'data-testid': 'map-route' }, fullUrl);
       }
 
@@ -1004,6 +1006,116 @@ describe('WatchlistsPage editing, structured pickers, and View on Map', () => {
       assert.ok(
         h.doc.body.textContent?.includes('Monitoring baseline initialized'),
         'Expected baseline initialization toast',
+      );
+    });
+  });
+
+  it('validates and persists webhook settings and launches Investigate with AI from triaged alerts', async () => {
+    const created: Array<{ name: string; options: Record<string, unknown> | undefined }> = [];
+    const markedRead: string[] = [];
+    let capturedMapState: unknown = null;
+
+    const triagedLog: MatchLog = {
+      id: 'log-triaged-1',
+      watchlistId: 'wl-1',
+      ownerUid: 'user-1',
+      erfNumber: '7742',
+      allotmentArea: 'CAMPS BAY',
+      matchedAt: '2027-01-01T10:00:00.000Z',
+      read: false,
+      sourceRegister: 'hpoz_gazette',
+      changeSummary: 'status: Proposed -> Gazetted',
+      riskTier: 'HIGH',
+      aiImpactSummary: 'Heritage Protection Overlay Zone gazetted; demolition and facade controls now apply.',
+      suggestedPrompt: 'Review HPOZ heritage constraints and NHRA triggers for ERF 7742 in Camps Bay.',
+      triageStatus: 'completed',
+      webhookDeliveryStatus: 'sent',
+    };
+
+    const hook = (() => ({
+      watchlists: SAMPLE_WATCHLISTS,
+      matchLogs: [triagedLog],
+      isLoading: false,
+      error: null,
+      retry: () => {},
+      createWatchlist: async (
+        name: string,
+        _filters: unknown,
+        _alertsEnabled?: boolean,
+        options?: Record<string, unknown>
+      ) => {
+        created.push({ name, options });
+        return 'wl-new';
+      },
+      updateWatchlist: async () => {},
+      deleteWatchlist: async () => {},
+      markMatchLogRead: async (id: string) => {
+        markedRead.push(id);
+      },
+    })) as unknown as typeof useWatchlists;
+
+    await withDom(async (h) => {
+      await h.mountPage(hook, 80, {
+        onMapState: (state) => {
+          capturedMapState = state;
+        },
+      });
+
+      // 1. Verify triaged alert displays risk badge, AI impact summary, and webhook status
+      assert.ok(h.doc.body.textContent?.includes('High Risk'), 'Expected High Risk badge');
+      assert.ok(
+        h.doc.body.textContent?.includes('Heritage Protection Overlay Zone gazetted'),
+        'Expected AI impact summary'
+      );
+      assert.ok(h.doc.body.textContent?.includes('Webhook sent'), 'Expected webhook sent indicator');
+
+      // 2. Open New Watchlist form, enable webhook, and verify HTTP/private URL rejection
+      await h.click(h.findButtonByText('New Watchlist'));
+      await h.setInputValue(h.doc.querySelector('#watchlist-name') as HTMLInputElement, 'Webhook Watchlist');
+      await h.click(h.doc.querySelector('#watchlist-webhook-enabled'));
+
+      const urlInput = h.doc.querySelector('#watchlist-webhook-url') as HTMLInputElement;
+      assert.ok(urlInput, 'Expected webhook URL input when enabled');
+
+      await h.setInputValue(urlInput, 'http://127.0.0.1/hook');
+      await h.click(h.findButtonByText('Save Watchlist'));
+      assert.equal(created.length, 0, 'Expected invalid HTTP/loopback webhook URL to be rejected');
+      assert.ok(
+        h.doc.body.textContent?.includes('Webhook URL must use HTTPS'),
+        'Expected inline HTTPS validation error'
+      );
+
+      // 3. Enter valid HTTPS Slack webhook URL, choose JSON format & HIGH risk threshold, and save
+      await h.setInputValue(urlInput, 'https://alerts.example.org/capewise-hook');
+      await h.setInputValue(h.doc.querySelector('#watchlist-webhook-format') as HTMLSelectElement, 'json');
+      await h.setInputValue(h.doc.querySelector('#watchlist-webhook-min-risk') as HTMLSelectElement, 'HIGH');
+      await h.click(h.findButtonByText('Save Watchlist'));
+
+      assert.equal(created.length, 1);
+      assert.deepEqual(created[0].options?.webhookConfig, {
+        enabled: true,
+        url: 'https://alerts.example.org/capewise-hook',
+        format: 'json',
+        minRiskTier: 'HIGH',
+      });
+
+      // 4. Click Investigate with AI on the triaged alert
+      const investigateBtn = (Array.from(h.doc.querySelectorAll('button')) as HTMLButtonElement[]).find(
+        (b) => b.textContent?.includes('Investigate with AI')
+      ) ?? null;
+      assert.ok(investigateBtn, 'Expected Investigate with AI button');
+      await h.click(investigateBtn);
+
+      assert.deepEqual(markedRead, ['log-triaged-1']);
+      const navState = capturedMapState as {
+        mapHandoff?: { mode?: string; erfNumber?: string };
+        agentQuery?: string;
+      };
+      assert.equal(navState?.mapHandoff?.mode, 'lookup_erf');
+      assert.equal(navState?.mapHandoff?.erfNumber, '7742');
+      assert.equal(
+        navState?.agentQuery,
+        'Review HPOZ heritage constraints and NHRA triggers for ERF 7742 in Camps Bay.'
       );
     });
   });

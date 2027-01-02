@@ -80,22 +80,32 @@ import {
   CANONICAL_MONITORED_REGISTERS,
   MONITORED_REGISTER_LABELS,
   MONITORING_CADENCE_LABELS,
+  ALERT_RISK_TIERS,
+  ALERT_RISK_TIER_LABELS,
+  ALERT_RISK_THRESHOLD_LABELS,
+  WEBHOOK_CHANNEL_FORMAT_LABELS,
   formatMonitoredRegisterLabel,
   normalizeWatchlistMonitoredRegisters,
   normalizeWatchlistSpatialAoi,
   validateSpatialAoiInput,
+  validateWatchlistWebhookUrl,
+  buildAlertInvestigationPrompt,
+  type AlertRiskTier,
+  type MatchLog,
   type MonitoredRegister,
   type MonitoringCadence,
   type SpatialAoi,
   type Watchlist,
   type WatchlistFilters,
+  type WatchlistWebhookConfig,
+  type WebhookChannelFormat,
 } from '@/hooks/useWatchlists';
 import { useAsyncAction } from '@/hooks/useAsyncAction';
-import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil, RefreshCw } from 'lucide-react';
+import { Bell, Search, Plus, Trash2, Activity, MapPin, Loader2, Pencil, RefreshCw, Sparkles, Webhook } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
-import { StatusBadge } from '@/components/ui/StatusBadge';
+import { StatusBadge, type StatusBadgeState } from '@/components/ui/StatusBadge';
 import { CollectionStateView } from '@/components/ui/CollectionStateView';
 import { DEFAULT_UNDO_DELAY_MS, useDestructiveAction } from '@/contexts/DestructiveActionContext';
 import { cn } from '@/lib/utils';
@@ -144,6 +154,10 @@ interface WatchlistFormState {
   aoiPolygonCoords: string;
   monitoredRegisters: MonitoredRegister[];
   monitoringCadence: MonitoringCadence;
+  webhookEnabled: boolean;
+  webhookUrl: string;
+  webhookFormat: WebhookChannelFormat;
+  webhookMinRiskTier: AlertRiskTier;
 }
 
 const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
@@ -164,7 +178,25 @@ const EMPTY_WATCHLIST_FORM: WatchlistFormState = {
   aoiPolygonCoords: '',
   monitoredRegisters: [],
   monitoringCadence: 'paused',
+  webhookEnabled: false,
+  webhookUrl: '',
+  webhookFormat: 'slack',
+  webhookMinRiskTier: 'MEDIUM',
 };
+
+function getRiskBadgeState(tier: AlertRiskTier): StatusBadgeState {
+  switch (tier) {
+    case 'HIGH':
+      return 'destructive';
+    case 'MEDIUM':
+      return 'warning';
+    case 'LOW':
+      return 'info';
+    case 'INFO':
+    default:
+      return 'neutral';
+  }
+}
 
 function parsePolygonCoordsText(raw: string): Array<[number, number]> | null {
   const lines = raw
@@ -438,6 +470,7 @@ export const WatchlistsPage = ({
   const [editingWatchlist, setEditingWatchlist] = useState<Watchlist | null>(null);
   const [newWatchlist, setNewWatchlist] = useState<WatchlistFormState>(EMPTY_WATCHLIST_FORM);
   const [aoiError, setAoiError] = useState<string | null>(null);
+  const [webhookError, setWebhookError] = useState<string | null>(null);
   const [checkingWatchlistId, setCheckingWatchlistId] = useState<string | null>(null);
   const [liveSuburbs, setLiveSuburbs] = useState<string[]>([]);
   const navigate = useNavigate();
@@ -555,6 +588,7 @@ export const WatchlistsPage = ({
     setEditingWatchlist(null);
     setNewWatchlist(EMPTY_WATCHLIST_FORM);
     setAoiError(null);
+    setWebhookError(null);
   };
 
   const handleStartEdit = (wl: Watchlist) => {
@@ -564,6 +598,7 @@ export const WatchlistsPage = ({
 
     setEditingWatchlist(wl);
     setAoiError(null);
+    setWebhookError(null);
     setNewWatchlist({
       name: wl.name,
       minPrice: wl.filters.minPrice != null ? String(wl.filters.minPrice) : '',
@@ -582,6 +617,10 @@ export const WatchlistsPage = ({
       aoiPolygonCoords: existingAoi?.type === 'polygon' ? formatPolygonCoordsText(existingAoi.rings) : '',
       monitoredRegisters: [...existingRegisters],
       monitoringCadence: existingCadence,
+      webhookEnabled: Boolean(wl.webhookConfig?.enabled),
+      webhookUrl: wl.webhookConfig?.url ?? '',
+      webhookFormat: wl.webhookConfig?.format ?? 'slack',
+      webhookMinRiskTier: wl.webhookConfig?.minRiskTier ?? 'MEDIUM',
     });
     setIsCreating(true);
   };
@@ -672,10 +711,34 @@ export const WatchlistsPage = ({
       }
       setAoiError(null);
 
+      let webhookConfigToSave: WatchlistWebhookConfig | undefined;
+      if (newWatchlist.webhookEnabled) {
+        const urlCheck = validateWatchlistWebhookUrl(newWatchlist.webhookUrl);
+        if (!urlCheck.valid) {
+          setWebhookError(urlCheck.error || 'Enter a valid public HTTPS webhook URL.');
+          return;
+        }
+        webhookConfigToSave = {
+          enabled: true,
+          url: newWatchlist.webhookUrl.trim(),
+          format: newWatchlist.webhookFormat,
+          minRiskTier: newWatchlist.webhookMinRiskTier,
+        };
+      } else if (editingWatchlist?.webhookConfig) {
+        webhookConfigToSave = {
+          enabled: false,
+          url: newWatchlist.webhookUrl.trim(),
+          format: newWatchlist.webhookFormat,
+          minRiskTier: newWatchlist.webhookMinRiskTier,
+        };
+      }
+      setWebhookError(null);
+
       const hasMonitoringConfig =
         Boolean(parsedAoiResult.aoi) ||
         newWatchlist.monitoredRegisters.length > 0 ||
-        newWatchlist.monitoringCadence !== 'paused';
+        newWatchlist.monitoringCadence !== 'paused' ||
+        Boolean(webhookConfigToSave);
 
       if (editingWatchlist) {
         const updatedFilters = buildFiltersFromForm(
@@ -695,7 +758,16 @@ export const WatchlistsPage = ({
           if (newWatchlist.monitoredRegisters.length > 0) {
             updatePayload.monitoredRegisters = [...newWatchlist.monitoredRegisters];
           }
-          updatePayload.monitoringCadence = newWatchlist.monitoringCadence;
+          if (
+            parsedAoiResult.aoi ||
+            newWatchlist.monitoredRegisters.length > 0 ||
+            newWatchlist.monitoringCadence !== 'paused'
+          ) {
+            updatePayload.monitoringCadence = newWatchlist.monitoringCadence;
+          }
+          if (webhookConfigToSave) {
+            updatePayload.webhookConfig = webhookConfigToSave;
+          }
         }
         await updateWatchlist(editingWatchlist.id, updatePayload);
         toast({ title: 'Watchlist updated', description: `"${trimmedName}" criteria have been saved.` });
@@ -707,7 +779,12 @@ export const WatchlistsPage = ({
             ...(newWatchlist.monitoredRegisters.length > 0
               ? { monitoredRegisters: [...newWatchlist.monitoredRegisters] }
               : {}),
-            monitoringCadence: newWatchlist.monitoringCadence,
+            ...(parsedAoiResult.aoi ||
+            newWatchlist.monitoredRegisters.length > 0 ||
+            newWatchlist.monitoringCadence !== 'paused'
+              ? { monitoringCadence: newWatchlist.monitoringCadence }
+              : {}),
+            ...(webhookConfigToSave ? { webhookConfig: webhookConfigToSave } : {}),
           });
         } else {
           await createWatchlist(trimmedName, filters, newWatchlist.alertsEnabled);
@@ -734,6 +811,18 @@ export const WatchlistsPage = ({
   const handleReadAndGo = async (logId: string, erfNumber: string, allotmentArea?: string) => {
     await markMatchLogRead(logId);
     navigate('/app/map', { state: buildErfLookupHandoff({ erfNumber }) });
+  };
+
+  const handleInvestigateWithAi = async (log: MatchLog, watchlistName?: string) => {
+    await markMatchLogRead(log.id);
+    const agentQuery = buildAlertInvestigationPrompt(log, watchlistName);
+    navigate('/app/map', {
+      state: buildErfLookupHandoff({
+        erfNumber: log.erfNumber,
+        allotmentArea: log.allotmentArea,
+        agentQuery,
+      }),
+    });
   };
 
   const visibleWatchlists = watchlists.filter((wl) => !isPendingDelete(`watchlist:${wl.id}`));
@@ -1116,6 +1205,121 @@ export const WatchlistsPage = ({
                 </div>
               </fieldset>
             </div>
+
+            <div className="mt-5 pt-4 border-t border-surface-200 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <h3 className="text-xs font-semibold text-surface-700 uppercase tracking-wider flex items-center gap-1.5">
+                    <Webhook className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    External Webhook Delivery
+                  </h3>
+                  <p className="text-xs text-surface-500 mt-0.5">
+                    Send AI-triaged alerts automatically to a Slack Incoming Webhook or HTTPS JSON endpoint.
+                  </p>
+                </div>
+                <label
+                  htmlFor="watchlist-webhook-enabled"
+                  className="inline-flex items-center gap-2.5 min-h-[44px] cursor-pointer text-xs font-medium text-surface-800 shrink-0"
+                >
+                  <Switch
+                    id="watchlist-webhook-enabled"
+                    checked={newWatchlist.webhookEnabled}
+                    onCheckedChange={(checked) => {
+                      setWebhookError(null);
+                      setNewWatchlist({ ...newWatchlist, webhookEnabled: checked });
+                    }}
+                    aria-label="Enable external webhook delivery"
+                  />
+                  <span>{newWatchlist.webhookEnabled ? 'Webhook enabled' : 'Webhook disabled'}</span>
+                </label>
+              </div>
+
+              {newWatchlist.webhookEnabled && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="md:col-span-2">
+                    <label
+                      htmlFor="watchlist-webhook-url"
+                      className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider"
+                    >
+                      HTTPS Webhook URL
+                    </label>
+                    <Input
+                      id="watchlist-webhook-url"
+                      name="watchlistWebhookUrl"
+                      type="url"
+                      placeholder={
+                        newWatchlist.webhookFormat === 'slack'
+                          ? 'https://hooks.slack.com/services/...'
+                          : 'https://api.example.com/webhooks/capewise'
+                      }
+                      aria-label="HTTPS Webhook URL"
+                      value={newWatchlist.webhookUrl}
+                      onChange={(e) => {
+                        setWebhookError(null);
+                        setNewWatchlist({ ...newWatchlist, webhookUrl: e.target.value });
+                      }}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="watchlist-webhook-format"
+                      className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider"
+                    >
+                      Channel Format
+                    </label>
+                    <select
+                      id="watchlist-webhook-format"
+                      name="watchlistWebhookFormat"
+                      aria-label="Channel Format"
+                      value={newWatchlist.webhookFormat}
+                      onChange={(e) =>
+                        setNewWatchlist({
+                          ...newWatchlist,
+                          webhookFormat: e.target.value as WebhookChannelFormat,
+                        })
+                      }
+                      className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      <option value="slack">{WEBHOOK_CHANNEL_FORMAT_LABELS.slack}</option>
+                      <option value="json">{WEBHOOK_CHANNEL_FORMAT_LABELS.json}</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="watchlist-webhook-min-risk"
+                      className="text-xs font-semibold text-surface-500 mb-1 block uppercase tracking-wider"
+                    >
+                      Minimum Risk Tier
+                    </label>
+                    <select
+                      id="watchlist-webhook-min-risk"
+                      name="watchlistWebhookMinRisk"
+                      aria-label="Minimum Risk Tier"
+                      value={newWatchlist.webhookMinRiskTier}
+                      onChange={(e) =>
+                        setNewWatchlist({
+                          ...newWatchlist,
+                          webhookMinRiskTier: e.target.value as AlertRiskTier,
+                        })
+                      }
+                      className="w-full min-h-[44px] rounded-md border border-border-control bg-surface-50 px-3 py-2 text-sm text-surface-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                    >
+                      {ALERT_RISK_TIERS.map((tier) => (
+                        <option key={tier} value={tier}>
+                          {ALERT_RISK_THRESHOLD_LABELS[tier]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {webhookError && (
+                <p role="alert" className="text-xs font-medium text-state-error">
+                  {webhookError}
+                </p>
+              )}
+            </div>
             <div className="mt-6 flex gap-3">
                <Button variant="primary" onClick={() => handleSaveForm()} disabled={!newWatchlist.name.trim() || isSavingWatchlist}>
                  {isSavingWatchlist
@@ -1270,6 +1474,12 @@ export const WatchlistsPage = ({
                             {MONITORING_CADENCE_LABELS[(wl.monitoringCadence ?? wl.filters.monitoringCadence)!]}
                           </div>
                         )}
+                        {wl.webhookConfig?.enabled && (
+                          <div>
+                            <span className="font-medium">Webhook:</span>{' '}
+                            {WEBHOOK_CHANNEL_FORMAT_LABELS[wl.webhookConfig.format]} ({ALERT_RISK_TIER_LABELS[wl.webhookConfig.minRiskTier]}+)
+                          </div>
+                        )}
                      </div>
                      <div className="pt-2 border-t border-surface-200/70 flex flex-col sm:flex-row gap-2">
                        <Button
@@ -1317,12 +1527,13 @@ export const WatchlistsPage = ({
                    const matchedWatchlist = watchlists.find(w => w.id === log.watchlistId);
                    const itemIds = alertIds.forItem(log.id);
                    const viewMapAction = itemIds.action('view-map');
+                   const investigateAction = itemIds.action('investigate-ai');
                    return (
                      <div key={log.id} className={cn(
-                       "p-4 border rounded-lg flex items-center justify-between transition-colors",
+                       "p-4 border rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors",
                        !log.read ? "bg-state-error-bg border-state-error-border" : "bg-surface-50 border-surface-200"
                      )}>
-                        <div>
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2 mb-1">
                              <StatusBadge
                                state={!log.read ? 'destructive' : 'neutral'}
@@ -1330,6 +1541,14 @@ export const WatchlistsPage = ({
                              >
                                {!log.read ? 'Unread' : 'Read'}
                              </StatusBadge>
+                             {log.riskTier && (
+                               <StatusBadge
+                                 state={getRiskBadgeState(log.riskTier)}
+                                 size="sm"
+                               >
+                                 {ALERT_RISK_TIER_LABELS[log.riskTier]}
+                               </StatusBadge>
+                             )}
                              <span className="text-xs font-semibold text-surface-500 uppercase tracking-widest">{matchedWatchlist?.name || 'Unknown Watchlist'}</span>
                              {log.sourceRegister && (
                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-400 border border-primary-500/20">
@@ -1338,25 +1557,56 @@ export const WatchlistsPage = ({
                              )}
                           </div>
                           <h3 id={itemIds.headingId} className="text-base font-semibold text-surface-900">ERF {log.erfNumber} in {log.allotmentArea}</h3>
-                          {log.changeSummary && (
-                            <p className="text-xs text-surface-700 mt-1">{log.changeSummary}</p>
+                          {log.aiImpactSummary && (
+                            <p className="text-xs text-surface-800 mt-1">{log.aiImpactSummary}</p>
                           )}
-                           <p className="text-xs text-surface-500 mt-1">
-                             {log.retrievedAt
-                               ? `Retrieved ${new Date(log.retrievedAt).toLocaleString()}`
-                               : `Matched on ${new Date(log.matchedAt).toLocaleDateString()}`}
-                           </p>
+                          {log.changeSummary && (
+                            <p className={cn(
+                              "text-xs mt-1",
+                              log.aiImpactSummary ? "text-surface-600 font-mono" : "text-surface-700"
+                            )}>
+                              {log.changeSummary}
+                            </p>
+                          )}
+                           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-500 mt-1">
+                             <span>
+                               {log.retrievedAt
+                                 ? `Retrieved ${new Date(log.retrievedAt).toLocaleString()}`
+                                 : `Matched on ${new Date(log.matchedAt).toLocaleDateString()}`}
+                             </span>
+                             {log.triageStatus === 'fallback' && (
+                               <span className="text-state-warning font-medium">Fallback triage</span>
+                             )}
+                             {log.webhookDeliveryStatus === 'sent' && (
+                               <span className="text-state-success font-medium">Webhook sent</span>
+                             )}
+                             {log.webhookDeliveryStatus === 'failed' && (
+                               <span className="text-state-error font-medium">Webhook delivery failed</span>
+                             )}
+                           </div>
                         </div>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)}
-                          className="gap-2"
-                          aria-labelledby={viewMapAction.labelledBy}
-                          itemContext={`ERF ${log.erfNumber} in ${log.allotmentArea}`}
-                        >
-                          <MapPin className="h-4 w-4" aria-hidden="true" /> <span id={viewMapAction.labelId}>View Map</span>
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => void handleInvestigateWithAi(log, matchedWatchlist?.name)}
+                            className="gap-2"
+                            aria-labelledby={investigateAction.labelledBy}
+                            itemContext={`ERF ${log.erfNumber} in ${log.allotmentArea}`}
+                          >
+                            <Sparkles className="h-4 w-4" aria-hidden="true" /> <span id={investigateAction.labelId}>Investigate with AI</span>
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleReadAndGo(log.id, log.erfNumber, log.allotmentArea)}
+                            className="gap-2"
+                            aria-labelledby={viewMapAction.labelledBy}
+                            itemContext={`ERF ${log.erfNumber} in ${log.allotmentArea}`}
+                          >
+                            <MapPin className="h-4 w-4" aria-hidden="true" /> <span id={viewMapAction.labelId}>View Map</span>
+                          </Button>
+                        </div>
                        </div>
                     );
                  })}

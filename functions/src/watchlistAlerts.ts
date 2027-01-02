@@ -137,6 +137,16 @@ export interface MatchLogEntry {
   changeSummary?: string;
   changeHash?: string;
   retrievedAt?: string;
+  riskTier?: 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
+  aiImpactSummary?: string;
+  suggestedPrompt?: string;
+  triageStatus?: 'completed' | 'fallback';
+  triageError?: string;
+  triagedAt?: string;
+  webhookDeliveryStatus?: 'sent' | 'skipped' | 'failed';
+  webhookDeliveredAt?: string;
+  webhookDeliveryError?: string;
+  webhookHttpStatus?: number;
 }
 
 export interface WatchlistDbAdapter {

@@ -103,6 +103,7 @@ export interface MapNavigationState {
   showBuffer?: boolean;
   viewMode?: '2d' | '3d';
   drawerTab?: string;
+  agentQuery?: string;
 }
 
 export interface ResolvedMapHandoff {
@@ -113,6 +114,7 @@ export interface ResolvedMapHandoff {
   showBuffer: boolean;
   viewMode?: '2d' | '3d';
   drawerTab?: string;
+  agentQuery?: string;
 }
 
 export interface CameraHandoffParams {
@@ -122,6 +124,7 @@ export interface CameraHandoffParams {
   showBuffer?: boolean;
   viewMode?: '2d' | '3d';
   drawerTab?: string;
+  agentQuery?: string;
 }
 
 export interface ErfLookupHandoffParams {
@@ -135,6 +138,7 @@ export interface ErfLookupHandoffParams {
   showBuffer?: boolean;
   viewMode?: '2d' | '3d';
   drawerTab?: string;
+  agentQuery?: string;
 }
 
 export interface ParcelFocusHandoffParams {
@@ -146,6 +150,7 @@ export interface ParcelFocusHandoffParams {
   showBuffer?: boolean;
   viewMode?: '2d' | '3d';
   drawerTab?: string;
+  agentQuery?: string;
 }
 
 function isFiniteNumber(value: unknown): value is number {
@@ -254,6 +259,9 @@ export function buildCameraHandoff(params: CameraHandoffParams): MapNavigationSt
   if (normalizeString(params.drawerTab)) {
     state.drawerTab = normalizeString(params.drawerTab);
   }
+  if (normalizeString(params.agentQuery)) {
+    state.agentQuery = normalizeString(params.agentQuery);
+  }
   return state;
 }
 
@@ -289,6 +297,9 @@ export function buildErfLookupHandoff(params: ErfLookupHandoffParams): MapNaviga
   if (normalizeString(params.drawerTab)) {
     state.drawerTab = normalizeString(params.drawerTab);
   }
+  if (normalizeString(params.agentQuery)) {
+    state.agentQuery = normalizeString(params.agentQuery);
+  }
   return state;
 }
 
@@ -319,6 +330,9 @@ export function buildParcelFocusHandoff(params: ParcelFocusHandoffParams): MapNa
   }
   if (normalizeString(params.drawerTab)) {
     state.drawerTab = normalizeString(params.drawerTab);
+  }
+  if (normalizeString(params.agentQuery)) {
+    state.agentQuery = normalizeString(params.agentQuery);
   }
   return state;
 }
@@ -596,6 +610,7 @@ export function resolveMapHandoff(rawState: unknown): ResolvedMapHandoff {
   const showBuffer = state.showBuffer === true;
   const viewMode = state.viewMode === '3d' || state.viewMode === '2d' ? state.viewMode : undefined;
   const drawerTab = normalizeString(state.drawerTab);
+  const agentQuery = normalizeString(state.agentQuery);
 
   const intent =
     state.mapHandoff !== undefined
@@ -610,6 +625,7 @@ export function resolveMapHandoff(rawState: unknown): ResolvedMapHandoff {
     showBuffer,
     ...(viewMode ? { viewMode } : {}),
     ...(drawerTab ? { drawerTab } : {}),
+    ...(agentQuery ? { agentQuery } : {}),
   };
 }
 

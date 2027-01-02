@@ -55,6 +55,7 @@
  *
  * KEY ELEMENTS:
  *   - onPropertyCreated, onPropertyUpdated       (from ./watchlistAlerts)
+ *   - onMatchLogCreated                          (from ./matchLogTriageAndWebhook)
  *   - scheduledSpatialMonitoringAgent            (from ./spatialMonitoringAgent)
  *   - processSpatialMonitoringWatchlist          (from ./spatialMonitoringAgent)
  *   - syncWatchlistMonitorState                  (from ./spatialMonitoringAgent)
@@ -62,7 +63,7 @@
  *   - validateInviteCode                         (from ./invite)
  *
  * DEPENDENCIES:
- *   - ./watchlistAlerts, ./spatialMonitoringAgent, ./gisAgent, ./invite
+ *   - ./watchlistAlerts, ./matchLogTriageAndWebhook, ./spatialMonitoringAgent, ./gisAgent, ./invite
  *
  * DATA FLOW:
  *   Input:
@@ -73,6 +74,8 @@
  *     HTTPS, and onCall endpoints).
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Exported `onMatchLogCreated` (`onDocumentCreated('match_logs/{logId}')`)
+ *     for async AI alert triage and webhook delivery.
  *   - 2026-12-30: Exported `processSpatialMonitoringWatchlist` (`onTaskDispatched`)
  *     and `syncWatchlistMonitorState` (`onDocumentWritten`).
  *   - 2026-12-29: Exported `scheduledSpatialMonitoringAgent` (`onSchedule`).
@@ -85,6 +88,7 @@
  * ============================================================
  */
 export { onPropertyCreated, onPropertyUpdated } from './watchlistAlerts';
+export { onMatchLogCreated } from './matchLogTriageAndWebhook';
 export {
   scheduledSpatialMonitoringAgent,
   processSpatialMonitoringWatchlist,
