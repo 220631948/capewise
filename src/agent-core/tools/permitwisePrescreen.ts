@@ -53,6 +53,7 @@
  * ============================================================
  */
 
+import type { Feature, MultiPolygon, Polygon } from 'geojson';
 import type {
   AgentToolContext,
   CapeWiseTool,
@@ -72,12 +73,23 @@ import {
 } from '../../services/permitwise/StatutoryHardBlockerService';
 import { PlanningScreeningService } from '../../services/planning/PlanningScreeningService';
 import { HeritageService } from '../../services/planning/HeritageService';
+import { EnvironmentalHazardService } from '../../services/spatial/EnvironmentalHazardService';
 import type { DevelopmentProposalInput, ScreeningAssessment } from '../../types/planning';
 import type { ErfRecord } from '../../types/spatial';
 import {
   NULL_ISLAND_EPSILON_1E4,
   assertValidLngLat,
 } from '../../utils/coordinateGuards';
+
+export interface ChainedParcelMetadata {
+  id?: string;
+  erfNumber?: string;
+  sg26Code?: string | null;
+  suburb?: string;
+  areaSqm?: number;
+  currentZoning?: string;
+  geometry?: Feature<Polygon | MultiPolygon> | null;
+}
 
 export interface PermitwisePrescreenInput {
   sg26?: string;
@@ -86,6 +98,8 @@ export interface PermitwisePrescreenInput {
   zoningCode?: string | { zoneCode?: unknown; CODE?: unknown; ZONING_CODE?: unknown } | null;
   areaSqm?: number;
   center?: LngLat;
+  parcelGeometry?: Feature<Polygon | MultiPolygon>;
+  parcels?: ChainedParcelMetadata[];
   proposedLandUse?: string;
   proposedUnits?: number;
   estimatedFloorAreaM2?: number;
@@ -102,6 +116,7 @@ export interface PermitwisePrescreenPayload {
   attestedEvidence: AttestedSpatialEvidence;
   hardBlockerAssessment: StatutoryBlockerAssessment;
   dmsScreeningAssessment: ScreeningAssessment;
+  defaultAssumptions: string[];
   disclaimers: string[];
 }
 
@@ -123,6 +138,21 @@ function normalizeZoningCode(
     }
   }
   return undefined;
+}
+
+function isPolygonFeature(
+  value: unknown
+): value is Feature<Polygon | MultiPolygon> {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as { type?: unknown; geometry?: { type?: unknown; coordinates?: unknown } };
+  if (candidate.type !== 'Feature' || !candidate.geometry || typeof candidate.geometry !== 'object') {
+    return false;
+  }
+  return (
+    (candidate.geometry.type === 'Polygon' || candidate.geometry.type === 'MultiPolygon') &&
+    Array.isArray(candidate.geometry.coordinates) &&
+    candidate.geometry.coordinates.length > 0
+  );
 }
 
 export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
@@ -163,6 +193,15 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
         minItems: 2,
         maxItems: 2,
         description: 'Optional parcel centroid [lng, lat] in EPSG:4326 (Null Island [0,0] rejected).',
+      },
+      parcelGeometry: {
+        type: 'object',
+        description: 'Optional GeoJSON Polygon/MultiPolygon Feature for local statutory hazard screening.',
+      },
+      parcels: {
+        type: 'array',
+        description:
+          'Optional normalized parcel records chained from cct_parcels ($step reference) providing SG26, erfNumber, suburb, areaSqm, zoning, and GeoJSON geometry.',
       },
       proposedLandUse: {
         type: 'string',
@@ -213,15 +252,41 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
       validatedCenter = [input.center[0], input.center[1]];
     }
 
-    const erfNumber = input.erfNumber?.trim() || input.sg26?.trim() || 'UNSPECIFIED';
-    const sg26 = input.sg26?.trim() || `ERF-${erfNumber}`;
-    const explicitZoning = normalizeZoningCode(input.zoningCode);
+    const primaryParcel = Array.isArray(input.parcels) ? input.parcels[0] : undefined;
+    const primaryParcelGeometry = isPolygonFeature(primaryParcel?.geometry)
+      ? primaryParcel.geometry
+      : undefined;
+    const resolvedGeometry = isPolygonFeature(input.parcelGeometry)
+      ? input.parcelGeometry
+      : primaryParcelGeometry;
 
-    // Use deterministic local HeritageService (zero external egress) inside
-    // PermitWiseScreeningOrchestrator so this Tier-0 tool never opens outbound sockets.
+    const erfNumber =
+      input.erfNumber?.trim() ||
+      primaryParcel?.erfNumber?.trim() ||
+      input.sg26?.trim() ||
+      primaryParcel?.sg26Code?.trim() ||
+      'UNSPECIFIED';
+    const sg26 =
+      input.sg26?.trim() ||
+      primaryParcel?.sg26Code?.trim() ||
+      `ERF-${erfNumber}`;
+    const explicitZoning =
+      normalizeZoningCode(input.zoningCode) ??
+      normalizeZoningCode(primaryParcel?.currentZoning);
+
+    // Use deterministic local HeritageService and EnvironmentalHazardService
+    // (zero external egress) inside PermitWiseScreeningOrchestrator so this
+    // Tier-0 tool never opens outbound sockets.
+    const envService = new EnvironmentalHazardService();
     const orchestrator = PermitWiseScreeningOrchestrator.fromParcelStore(undefined, {
       screenHeritage: (coords, opts) =>
         Promise.resolve(HeritageService.checkHeritageStatus(coords, opts)),
+      screenEnvironmental: ({ coordinates, geometry }) =>
+        Promise.resolve(
+          geometry
+            ? envService.evaluateParcelGeometry(geometry)
+            : envService.evaluateCoordinate(coordinates ?? null)
+        ),
     });
 
     const userSpatialContext: Partial<SpatialBlockerContext> = {
@@ -230,6 +295,8 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
 
     const attestedEvidence = await orchestrator.screenParcel(sg26, {
       userSpatialContext,
+      coordinates: validatedCenter ?? undefined,
+      geometry: resolvedGeometry,
       heritageOptions:
         typeof input.yearBuilt === 'number' && Number.isFinite(input.yearBuilt)
           ? { yearBuilt: input.yearBuilt }
@@ -251,15 +318,21 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
     );
 
     const resolvedZoning = explicitZoning ?? attestedEvidence.zoningCode;
+    const primaryParcelAreaSqm =
+      typeof primaryParcel?.areaSqm === 'number' &&
+      Number.isFinite(primaryParcel.areaSqm) &&
+      primaryParcel.areaSqm > 0
+        ? primaryParcel.areaSqm
+        : undefined;
     const resolvedAreaSqm =
       typeof input.areaSqm === 'number' && Number.isFinite(input.areaSqm) && input.areaSqm > 0
         ? input.areaSqm
-        : attestedEvidence.areaSqm;
+        : (primaryParcelAreaSqm ?? attestedEvidence.areaSqm);
 
     const parcelRecord: ErfRecord = {
       id: sg26,
       erfNumber,
-      suburb: input.suburb?.trim() || undefined,
+      suburb: input.suburb?.trim() || primaryParcel?.suburb?.trim() || undefined,
       zoning: resolvedZoning,
       areaSqm: resolvedAreaSqm,
       center: validatedCenter ? { lng: validatedCenter[0], lat: validatedCenter[1] } : undefined,
@@ -269,24 +342,60 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
           : {},
     } as ErfRecord;
 
+    const defaultAssumptions: string[] = [];
+    const hasProposedLandUse = Boolean(input.proposedLandUse?.trim());
+    const hasProposedUnits =
+      typeof input.proposedUnits === 'number' && Number.isFinite(input.proposedUnits);
+    const hasEstimatedFloorAreaM2 =
+      typeof input.estimatedFloorAreaM2 === 'number' && Number.isFinite(input.estimatedFloorAreaM2);
+    const hasProposedHeightM =
+      typeof input.proposedHeightM === 'number' && Number.isFinite(input.proposedHeightM);
+    const hasProposedParkingBays =
+      typeof input.proposedParkingBays === 'number' && Number.isFinite(input.proposedParkingBays);
+
+    if (!hasProposedLandUse) {
+      defaultAssumptions.push(
+        'Assumed default proposedLandUse: "Residential Development" (omitted from input).'
+      );
+    }
+    if (!hasProposedUnits) {
+      defaultAssumptions.push(
+        'Assumed default proposedUnits: 1 dwelling unit (omitted from input).'
+      );
+    }
+    if (!hasEstimatedFloorAreaM2) {
+      defaultAssumptions.push(
+        'Assumed default estimatedFloorAreaM2: 250 m² (omitted from input).'
+      );
+    }
+    if (!hasProposedHeightM) {
+      defaultAssumptions.push(
+        'Assumed default proposedHeightM: 8 m (omitted from input).'
+      );
+    }
+    if (!hasProposedParkingBays) {
+      defaultAssumptions.push(
+        'Assumed default proposedParkingBays: 2 bays (omitted from input).'
+      );
+    }
+    if (resolvedAreaSqm === undefined) {
+      defaultAssumptions.push(
+        'Parcel areaSqm was omitted and unavailable from cadastral lookup.'
+      );
+    }
+
     const proposalInput: DevelopmentProposalInput = {
-      proposedLandUse: input.proposedLandUse?.trim() || 'Residential Development',
-      estimatedUnits:
-        typeof input.proposedUnits === 'number' && Number.isFinite(input.proposedUnits)
-          ? Math.max(0, Math.round(input.proposedUnits))
-          : 1,
-      estimatedFloorAreaM2:
-        typeof input.estimatedFloorAreaM2 === 'number' && Number.isFinite(input.estimatedFloorAreaM2)
-          ? Math.max(0, Math.round(input.estimatedFloorAreaM2))
-          : 250,
-      proposedHeightM:
-        typeof input.proposedHeightM === 'number' && Number.isFinite(input.proposedHeightM)
-          ? Math.max(0, input.proposedHeightM)
-          : 8,
-      parkingBaysProvided:
-        typeof input.proposedParkingBays === 'number' && Number.isFinite(input.proposedParkingBays)
-          ? Math.max(0, Math.round(input.proposedParkingBays))
-          : 2,
+      proposedLandUse: hasProposedLandUse
+        ? input.proposedLandUse!.trim()
+        : 'Residential Development',
+      estimatedUnits: hasProposedUnits ? Math.max(0, Math.round(input.proposedUnits!)) : 1,
+      estimatedFloorAreaM2: hasEstimatedFloorAreaM2
+        ? Math.max(0, Math.round(input.estimatedFloorAreaM2!))
+        : 250,
+      proposedHeightM: hasProposedHeightM ? Math.max(0, input.proposedHeightM!) : 8,
+      parkingBaysProvided: hasProposedParkingBays
+        ? Math.max(0, Math.round(input.proposedParkingBays!))
+        : 2,
     };
 
     const dmsScreeningAssessment = PlanningScreeningService.evaluateProposal(
@@ -306,6 +415,7 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
       attestedEvidence,
       hardBlockerAssessment,
       dmsScreeningAssessment,
+      defaultAssumptions,
       disclaimers,
     };
 
@@ -314,6 +424,9 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
       `Approval Pathway: ${hardBlockerAssessment.approvalPathway}`,
       `DMS 2015 Proposal Screening Verdict: ${dmsScreeningAssessment.overallStatus} (${dmsScreeningAssessment.ruleEvaluations.length} rules evaluated, schedule ${dmsScreeningAssessment.datasetVersions.dms_schedule ?? 'DMS 2015'})`,
       `Evidence Provenance: ${attestedEvidence.evidenceProvenance}`,
+      ...(defaultAssumptions.length > 0
+        ? [`Default assumptions applied: ${defaultAssumptions.join(' ')}`]
+        : []),
       ...disclaimers,
     ];
 
@@ -325,7 +438,7 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
         sourceUrl: PERMITWISE_SOURCE_URL,
         toolName: 'permitwise_prescreen',
         capturedAt: new Date().toISOString(),
-        geometryType: validatedCenter ? 'point' : 'none',
+        geometryType: resolvedGeometry ? 'polygon' : validatedCenter ? 'point' : 'none',
         confidence:
           attestedEvidence.evidenceProvenance === 'SERVER_VERIFIED_SPATIAL' ? 'high' : 'medium',
         assertions,
@@ -337,6 +450,9 @@ export const permitwisePrescreenTool: CapeWiseTool<PermitwisePrescreenInput> = {
       `• Hard-Blocker Verdict: ${hardBlockerAssessment.verdict} (Fatal blockers: ${hardBlockerAssessment.fatalBlockersCount}, Conditional gates: ${hardBlockerAssessment.conditionalGatesCount})`,
       `• Approval Pathway: ${hardBlockerAssessment.approvalPathway}`,
       `• DMS 2015 Proposal Verdict: ${dmsScreeningAssessment.overallStatus.toUpperCase()} — ${dmsScreeningAssessment.summaryNarrative}`,
+      ...(defaultAssumptions.length > 0
+        ? [`• Default Assumptions: ${defaultAssumptions.join(' ')}`]
+        : []),
       ...disclaimers.map((d) => `• ${d}`),
     ];
 

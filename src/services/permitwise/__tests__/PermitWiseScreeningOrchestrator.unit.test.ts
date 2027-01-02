@@ -376,6 +376,116 @@ describe('PermitWiseScreeningOrchestrator', () => {
       true
     );
   });
+
+  it('runs local heritage and environmental sub-screeners on validated coordinates under USER_SUPPLIED_UNVERIFIED without upgrading provenance or emitting AUTHORITATIVE_FATAL_BLOCKER', async () => {
+    let heritageCalls = 0;
+    let envCalls = 0;
+    let persistCalls = 0;
+
+    const unbackedAdapter: ParcelEvidenceAdapter = {
+      resolveParcel: async () => null,
+      persistSnapshot: async () => {
+        persistCalls++;
+      },
+    };
+
+    const cleanOrchestrator = new PermitWiseScreeningOrchestrator({
+      adapter: unbackedAdapter,
+      screenHeritage: async () => {
+        heritageCalls++;
+        return makeCleanHeritageResult();
+      },
+      screenEnvironmental: async () => {
+        envCalls++;
+        return makeCleanEnvironmentalResult();
+      },
+    });
+
+    const cleanEvidence = await cleanOrchestrator.screenParcel(VALID_SG26, {
+      coordinates: [18.465, -33.98],
+    });
+
+    assert.equal(heritageCalls, 1);
+    assert.equal(envCalls, 1);
+    assert.equal(persistCalls, 0, 'Unverified coordinate runs must never persist to the authoritative ledger');
+    assert.equal(cleanEvidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(cleanEvidence.layers.heritage.status, 'ATTESTED');
+    assert.equal(cleanEvidence.layers.heritage.provenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(cleanEvidence.layers.coastal.status, 'ATTESTED');
+    assert.equal(cleanEvidence.layers.coastal.provenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(cleanEvidence.layers.flood.status, 'ATTESTED');
+    assert.equal(cleanEvidence.layers.flood.provenance, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(
+      cleanEvidence.spatialContext.subScreeners?.heritageScreener?.verdict,
+      'OUTSIDE_MAPPED_EXTENT'
+    );
+    assert.equal(
+      cleanEvidence.spatialContext.subScreeners?.environmentalScreener?.verdict,
+      'NO_MAPPED_INTERSECTION'
+    );
+
+    const cleanAssessment = StatutoryHardBlockerService.evaluate(
+      VALID_SG26,
+      cleanEvidence.spatialContext
+    );
+    assert.equal(cleanAssessment.evidenceStatus, 'USER_SUPPLIED_UNVERIFIED');
+    assert.equal(
+      cleanAssessment.verdict,
+      'INSUFFICIENT_EVIDENCE',
+      'Coordinate-only runs must never self-attest clean layers as NO_IDENTIFIED_BLOCKERS_ADVISORY'
+    );
+
+    // Fatal hazard detected on coordinate-only run must yield PROVISIONAL_SCENARIO_CAP, never AUTHORITATIVE_FATAL_BLOCKER
+    const hazardOrchestrator = new PermitWiseScreeningOrchestrator({
+      adapter: unbackedAdapter,
+      screenHeritage: async () => ({
+        ...makeCleanHeritageResult(),
+        verdict: 'TRIGGERED',
+        status: 'inside',
+        grade: 'Grade 2',
+      }),
+      screenEnvironmental: async () => makeCleanEnvironmentalResult(),
+    });
+
+    const hazardEvidence = await hazardOrchestrator.screenParcel(VALID_SG26, {
+      coordinates: [18.42, -33.92],
+    });
+    assert.equal(hazardEvidence.evidenceProvenance, 'USER_SUPPLIED_UNVERIFIED');
+    const hazardAssessment = StatutoryHardBlockerService.evaluate(
+      VALID_SG26,
+      hazardEvidence.spatialContext
+    );
+    assert.equal(hazardAssessment.hasFatalBlocker, true);
+    assert.equal(hazardAssessment.verdict, 'PROVISIONAL_SCENARIO_CAP');
+    assert.notEqual(hazardAssessment.verdict, 'AUTHORITATIVE_FATAL_BLOCKER');
+  });
+
+  it('rejects Null Island [0, 0] coordinates in screenParcel options and skips sub-screeners', async () => {
+    let heritageCalls = 0;
+    let envCalls = 0;
+
+    const orchestrator = new PermitWiseScreeningOrchestrator({
+      adapter: createStoreParcelEvidenceAdapter([]),
+      screenHeritage: async () => {
+        heritageCalls++;
+        return makeCleanHeritageResult();
+      },
+      screenEnvironmental: async () => {
+        envCalls++;
+        return makeCleanEnvironmentalResult();
+      },
+    });
+
+    const evidence = await orchestrator.screenParcel(VALID_SG26, {
+      coordinates: [0, 0],
+    });
+
+    assert.equal(heritageCalls, 0);
+    assert.equal(envCalls, 0);
+    assert.equal(evidence.layers.heritage.status, 'UNVERIFIED');
+    assert.equal(evidence.layers.coastal.status, 'UNVERIFIED');
+    assert.equal(evidence.layers.flood.status, 'UNVERIFIED');
+  });
 });
 
 describe('StatutoryHardBlockerService per-layer attestation guard', () => {
