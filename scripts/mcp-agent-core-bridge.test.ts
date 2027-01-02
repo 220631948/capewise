@@ -112,7 +112,7 @@ async function connectInMemory(
 ): Promise<Client> {
   const mergedDeps: CapewiseMcpServerDeps = {
     ...(deps ? { ...HERMETIC_MCP_DEPS, ...deps } : HERMETIC_MCP_DEPS),
-    env: { CAPEWISE_MCP_TIER: 'all', ...deps?.env },
+    env: { ...process.env, CAPEWISE_MCP_TIER: 'all', ...deps?.env },
   };
   const server = createCapewiseMcpServerWithDeps(actor, mergedDeps);
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
