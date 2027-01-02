@@ -824,8 +824,11 @@ import {
   createEarthObservationPostHandler,
   createNearestFireStationHandler,
   createSeasonalSpectralDeltaHandler,
+  createTransitContextHandler,
+  createTransitHealthHandler,
   type ContextRouteDependencies
 } from './src/server/routes/contextRoutes.ts';
+import { OsmTransportProvider } from './src/services/geospatialProviders/OsmTransportProvider.ts';
 import { stacSentinelProvider } from './src/services/geospatialProviders/StacSentinelProvider.ts';
 import {
   createListPropertyNotesHandler,
@@ -1441,8 +1444,6 @@ async function startServer() {
     'esapqa.capetown.gov.za',
     'opendata.arcgis.com',
     'www.arcgis.com',
-    'overpass-api.de',
-    'overpass.kumi.systems',
     'api.opencagedata.com',
     'earth-search.aws.element84.com',
     'planetarycomputer.microsoft.com',
@@ -4620,10 +4621,12 @@ async function startServer() {
   // return live measured NDVI without bundling geotiff into client chunks.
   stacSentinelProvider.setDefaultReflectanceSampler(createCogReflectanceSampler());
 
+  const osmTransportProvider = new OsmTransportProvider();
   const contextRouteDeps: ContextRouteDependencies = {
     stacProvider: stacSentinelProvider,
     fireStationProvider: nearestFireStationProvider,
     spectralDeltaProvider: seasonalSpectralDeltaProvider,
+    transitProvider: osmTransportProvider,
   };
 
   app.get('/api/context/weather', createWeatherHandler());
@@ -4648,6 +4651,18 @@ async function startServer() {
     '/api/context/seasonal-spectral-delta',
     proxyLimiter,
     createSeasonalSpectralDeltaHandler(contextRouteDeps),
+  );
+
+  app.get(
+    '/api/context/transit',
+    proxyLimiter,
+    createTransitContextHandler(contextRouteDeps),
+  );
+
+  app.get(
+    '/api/context/transit/health',
+    proxyLimiter,
+    createTransitHealthHandler(contextRouteDeps),
   );
 
   app.get('/api/map/style-config', (req, res) => {

@@ -46,6 +46,10 @@ import {
   NULL_ISLAND_EPSILON_1E4,
 } from '../../utils/coordinateGuards';
 import { haversineMeters } from '../../utils/haversine';
+import {
+  DEFAULT_PUBLIC_OVERPASS_ENDPOINTS,
+  queryOverpass,
+} from '../overpass/overpassGateway';
 
 export type OsmSensitiveSiteCategory =
   | 'place_of_worship'
@@ -76,15 +80,13 @@ export interface OsmSensitiveSiteQueryResult {
 
 export interface OsmSensitiveSiteProviderOptions {
   mirrors?: readonly string[];
+  baseUrl?: string;
   timeoutMs?: number;
   fetchFn?: typeof fetch;
+  env?: NodeJS.ProcessEnv;
 }
 
-export const DEFAULT_OVERPASS_MIRRORS: readonly string[] = Object.freeze([
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-  'https://overpass.openstreetmap.ru/api/interpreter',
-]);
+export const DEFAULT_OVERPASS_MIRRORS: readonly string[] = DEFAULT_PUBLIC_OVERPASS_ENDPOINTS;
 
 export const DEFAULT_OVERPASS_TIMEOUT_MS = 6_000;
 export const OSM_SENSITIVE_SITE_ATTRIBUTION = '© OpenStreetMap contributors (Overpass API)';
@@ -147,20 +149,24 @@ export class OsmSensitiveSiteProvider {
   public readonly name = 'OpenStreetMap WCLA Sensitive Sites (Overpass QL)';
   public readonly defaultAttribution = OSM_SENSITIVE_SITE_ATTRIBUTION;
 
-  private readonly mirrors: readonly string[];
+  private readonly customMirrors?: readonly string[];
+  private readonly baseUrl?: string;
   private readonly timeoutMs: number;
-  private readonly fetchFn: typeof fetch;
+  private readonly fetchFn?: typeof fetch;
+  private readonly env?: NodeJS.ProcessEnv;
 
   constructor(options?: OsmSensitiveSiteProviderOptions) {
-    this.mirrors =
+    this.customMirrors =
       options?.mirrors && options.mirrors.length > 0
         ? [...options.mirrors]
-        : DEFAULT_OVERPASS_MIRRORS;
+        : undefined;
+    this.baseUrl = options?.baseUrl;
     this.timeoutMs =
       options?.timeoutMs && options.timeoutMs > 0
         ? options.timeoutMs
         : DEFAULT_OVERPASS_TIMEOUT_MS;
-    this.fetchFn = options?.fetchFn ?? globalThis.fetch.bind(globalThis);
+    this.fetchFn = options?.fetchFn;
+    this.env = options?.env;
   }
 
   /**
@@ -189,7 +195,7 @@ export class OsmSensitiveSiteProvider {
 
     if (options?.bypassCache) {
       const started = Date.now();
-      const data = await this.queryNearbySensitiveSites(lon, lat, boundedRadius);
+      const data = await this.queryNearbySensitiveSites(lon, lat, boundedRadius, true);
       const now = Date.now();
       return {
         data,
@@ -204,7 +210,7 @@ export class OsmSensitiveSiteProvider {
 
     return dataGovernor.executeGovernedQuery<OsmSensitiveSiteQueryResult>(
       cacheKey,
-      () => this.queryNearbySensitiveSites(lon, lat, boundedRadius),
+      () => this.queryNearbySensitiveSites(lon, lat, boundedRadius, false),
       {
         ttlMs: 15 * 60 * 1000, // 15 minutes TTL
         staleWhileRevalidateMs: 2 * 60 * 60 * 1000, // 2 hours SWR
@@ -217,6 +223,7 @@ export class OsmSensitiveSiteProvider {
     lon: number,
     lat: number,
     radiusMeters: number,
+    bypassGatewayCache = false,
   ): Promise<OsmSensitiveSiteQueryResult> {
     const qlQuery = `
       [out:json][timeout:15];
@@ -231,108 +238,97 @@ export class OsmSensitiveSiteProvider {
       out center 60;
     `.trim();
 
-    const errors: string[] = [];
-
-    for (const mirror of this.mirrors) {
-      try {
-        const res = await this.fetchFn(mirror, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/x-www-form-urlencoded',
-            'User-Agent': 'CapeWise-GIS/2.0',
-          },
-          body: `data=${encodeURIComponent(qlQuery)}`,
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
-
-        if (!res.ok) {
-          errors.push(`${mirror}: HTTP ${res.status}`);
-          continue;
-        }
-
-        const data = (await res.json()) as { elements?: unknown };
-        if (!Array.isArray(data?.elements)) {
-          errors.push(`${mirror}: malformed Overpass response`);
-          continue;
-        }
-
-        const seenIds = new Set<string>();
-        const sites: OsmSensitiveSiteRecord[] = [];
-        let placeOfWorship = 0;
-        let agedCare = 0;
-        let rehabilitationCentre = 0;
-
-        for (const rawEl of data.elements) {
-          const el = rawEl as {
-            type?: string;
-            id?: number | string;
-            lat?: number;
-            lon?: number;
-            center?: { lat?: number; lon?: number };
-            tags?: Record<string, string>;
-          };
-          const category = classifySensitiveSiteOsmTags(el?.tags);
-          if (!category) continue;
-
-          const elLon = typeof el.lon === 'number' ? el.lon : el.center?.lon;
-          const elLat = typeof el.lat === 'number' ? el.lat : el.center?.lat;
-          if (!Number.isFinite(elLon) || !Number.isFinite(elLat)) continue;
-
-          const validEl = extractValidLngLat([elLon as number, elLat as number], NULL_ISLAND_EPSILON_1E4);
-          if (!validEl) continue;
-
-          const dist = Math.round(haversineMeters(lat, lon, validEl[1], validEl[0]));
-          if (dist > radiusMeters + 25) continue;
-
-          const recordId = `osm_${el.type ?? 'node'}_${String(el.id ?? sites.length)}`;
-          if (seenIds.has(recordId)) continue;
-          seenIds.add(recordId);
-
-          const defaultName =
-            category === 'place_of_worship'
-              ? 'Place of Worship'
-              : category === 'aged_care'
-                ? 'Aged / Frail Care Facility'
-                : 'Rehabilitation / Dependency Centre';
-
-          const name = (el.tags?.name ?? '').trim() || defaultName;
-
-          if (category === 'place_of_worship') placeOfWorship += 1;
-          else if (category === 'aged_care') agedCare += 1;
-          else rehabilitationCentre += 1;
-
-          sites.push({
-            id: recordId,
-            name,
-            category,
-            coordinates: [validEl[0], validEl[1]],
-            distanceMeters: dist,
-            osmTags: el.tags,
-          });
-        }
-
-        sites.sort((a, b) => a.distanceMeters - b.distanceMeters);
-
-        return {
-          radiusMeters,
-          sites,
-          counts: {
-            placeOfWorship,
-            agedCare,
-            rehabilitationCentre,
-          },
-          mirrorUsed: mirror,
-          retrievedAt: new Date().toISOString(),
-          attribution: this.defaultAttribution,
-        };
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : String(err);
-        errors.push(`${mirror}: ${detail}`);
-      }
+    let gatewayResult;
+    try {
+      gatewayResult = await queryOverpass<{ elements?: unknown }>({
+        query: qlQuery,
+        endpoints: this.customMirrors,
+        baseUrl: this.baseUrl,
+        timeoutMs: this.timeoutMs,
+        fetchImpl: this.fetchFn,
+        env: this.env,
+        bypassCache: bypassGatewayCache,
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`Overpass sensitive-site query failed (${detail})`);
     }
 
-    throw new Error(
-      `Overpass sensitive-site query failed across all mirrors (${errors.join('; ')})`,
-    );
+    const data = gatewayResult.data;
+    if (!Array.isArray(data?.elements)) {
+      throw new Error(
+        `Overpass sensitive-site query failed (${gatewayResult.endpointUsed}: malformed Overpass response)`,
+      );
+    }
+
+    const seenIds = new Set<string>();
+    const sites: OsmSensitiveSiteRecord[] = [];
+    let placeOfWorship = 0;
+    let agedCare = 0;
+    let rehabilitationCentre = 0;
+
+    for (const rawEl of data.elements) {
+      const el = rawEl as {
+        type?: string;
+        id?: number | string;
+        lat?: number;
+        lon?: number;
+        center?: { lat?: number; lon?: number };
+        tags?: Record<string, string>;
+      };
+      const category = classifySensitiveSiteOsmTags(el?.tags);
+      if (!category) continue;
+
+      const elLon = typeof el.lon === 'number' ? el.lon : el.center?.lon;
+      const elLat = typeof el.lat === 'number' ? el.lat : el.center?.lat;
+      if (!Number.isFinite(elLon) || !Number.isFinite(elLat)) continue;
+
+      const validEl = extractValidLngLat([elLon as number, elLat as number], NULL_ISLAND_EPSILON_1E4);
+      if (!validEl) continue;
+
+      const dist = Math.round(haversineMeters(lat, lon, validEl[1], validEl[0]));
+      if (dist > radiusMeters + 25) continue;
+
+      const recordId = `osm_${el.type ?? 'node'}_${String(el.id ?? sites.length)}`;
+      if (seenIds.has(recordId)) continue;
+      seenIds.add(recordId);
+
+      const defaultName =
+        category === 'place_of_worship'
+          ? 'Place of Worship'
+          : category === 'aged_care'
+            ? 'Aged / Frail Care Facility'
+            : 'Rehabilitation / Dependency Centre';
+
+      const name = (el.tags?.name ?? '').trim() || defaultName;
+
+      if (category === 'place_of_worship') placeOfWorship += 1;
+      else if (category === 'aged_care') agedCare += 1;
+      else rehabilitationCentre += 1;
+
+      sites.push({
+        id: recordId,
+        name,
+        category,
+        coordinates: [validEl[0], validEl[1]],
+        distanceMeters: dist,
+        osmTags: el.tags,
+      });
+    }
+
+    sites.sort((a, b) => a.distanceMeters - b.distanceMeters);
+
+    return {
+      radiusMeters,
+      sites,
+      counts: {
+        placeOfWorship,
+        agedCare,
+        rehabilitationCentre,
+      },
+      mirrorUsed: gatewayResult.endpointUsed,
+      retrievedAt: new Date().toISOString(),
+      attribution: this.defaultAttribution,
+    };
   }
 }

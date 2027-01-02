@@ -417,6 +417,19 @@
       "commercialUse": "permitted-with-attribution",
       "attribution": "Required \u2014 City of Cape Town Open Data Portal (Energy & Climate Change Directorate)",
       "notes": "Added 2026-12-31 for Municipal Energy Wheeling & IPP Offtaker Workbench. Polygon layer exposing SUPPLY_AUTHORITY attribute separating CCT municipal distribution areas from Eskom direct-supply pockets."
+    },
+    "DATA-045": {
+      "id": "DATA-045",
+      "provider": "OpenStreetMap Contributors (Self-Hosted & Gateway-Governed Overpass API)",
+      "dataset": "OpenStreetMap Overpass API Spatial Index (OVERPASS_BASE_URL, Geofabrik South Africa extract)",
+      "commercialRights": "OpenStreetMap data is licensed under the Open Database License (ODbL 1.0), which permits commercial use, proximity screening, transit queries, and internal self-hosting; public volunteer Overpass mirrors (overpass-api.de, overpass.kumi.systems, overpass.openstreetmap.ru) are fair-use shared infrastructure and are prohibited for production commercial workloads.",
+      "redistribution": "Permitted under ODbL 1.0 with mandatory attribution ('\u00a9 OpenStreetMap contributors'); derived databases subject to share-alike terms if publicly distributed.",
+      "status": "open",
+      "licence": "open",
+      "reviewRequired": false,
+      "commercialUse": "permitted-with-attribution",
+      "attribution": "Required \u2014 \u00a9 OpenStreetMap contributors (ODbL)",
+      "notes": "Added 2027-01-01. Public volunteer Overpass hosts (overpass-api.de, overpass.kumi.systems, overpass.openstreetmap.ru) are prohibited in production (NODE_ENV=production) by src/services/overpass/overpassGateway.ts and removed from /api/proxy; browser transit workflows route through /api/context/transit and /api/context/transit/health; self-hosted deployment is provided via infra/overpass/docker-compose.yml. All Overpass callers (OsmSensitiveSiteProvider, OsmTransportProvider, capewiseMcpServer, geminiRoutes, osmQuery) route through the centralized gateway enforcing process-wide pacing, concurrency limits, HTTP 429 Retry-After backoff without tight mirror failover, bounded LRU TTL caching with in-flight coalescing, and compliant contact User-Agent headers (OVERPASS_USER_AGENT / OVERPASS_CONTACT_EMAIL)."
     }
   },
   "gateRules": {

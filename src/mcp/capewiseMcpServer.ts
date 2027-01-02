@@ -151,6 +151,8 @@ import {
 import { PLAN_CATALOG } from '../services/billing/planCatalog.ts';
 import { isPlanTier, type PlanTier } from '../services/billing/types.ts';
 
+const sharedMcpOsmTransportProvider = new OsmTransportProvider();
+
 export const MCP_SERVER_VERSION = '2.0.0';
 export const MCP_MAX_RESPONSE_BYTES = 32_000; // ~8k-token budget guard
 export const DEFAULT_MCP_APP_BASE_URL = 'https://capewise.co.za';
@@ -1252,8 +1254,11 @@ export function createCapewiseMcpServerWithDeps(
       assertValidCoordinates(longitude, latitude);
 
       try {
-        const provider = new OsmTransportProvider();
-        const res = await provider.getPropertyTransitSummary(longitude, latitude, radiusMeters);
+        const res = await sharedMcpOsmTransportProvider.getPropertyTransitSummary(
+          longitude,
+          latitude,
+          radiusMeters,
+        );
 
         return {
           content: [

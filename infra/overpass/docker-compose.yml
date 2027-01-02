@@ -1,0 +1,52 @@
+# ============================================================
+# FILE: infra/overpass/docker-compose.yml
+# PURPOSE:
+#   Private backend network composition for a self-hosted South Africa /
+#   Western Cape OpenStreetMap Overpass API container.
+# RESPONSIBILITIES:
+#   - Keep Overpass strictly private on an internal backend network
+#   - Import the Geofabrik South Africa OSM extract and apply minutely/daily diffs
+#   - Expose container healthcheck via /api/status
+#   - Eliminate all production reliance on public volunteer Overpass mirrors
+#     (overpass-api.de, overpass.kumi.systems, overpass.openstreetmap.ru)
+# ============================================================
+
+services:
+  overpass-api:
+    image: wiktorn/overpass-api:0.7.62
+    container_name: capewise-overpass-api
+    restart: unless-stopped
+    # Exposed ONLY on the private internal Docker network (never published to 0.0.0.0).
+    expose:
+      - "80"
+    environment:
+      OVERPASS_META: "yes"
+      OVERPASS_MODE: ${OVERPASS_MODE:-init}
+      OVERPASS_PLANET_URL: ${OVERPASS_PLANET_URL:-https://download.geofabrik.de/africa/south-africa-latest.osm.bz2}
+      OVERPASS_DIFF_URL: ${OVERPASS_DIFF_URL:-https://download.geofabrik.de/africa/south-africa-updates/}
+      OVERPASS_RULES_LOAD: ${OVERPASS_RULES_LOAD:-10}
+      OVERPASS_MAX_TIMEOUT: ${OVERPASS_MAX_TIMEOUT:-60}
+      OVERPASS_RATE_LIMIT: ${OVERPASS_RATE_LIMIT:-4}
+      OVERPASS_SPACE: ${OVERPASS_SPACE:-2147483648}
+      OVERPASS_STOP_AFTER_INIT: "false"
+    volumes:
+      - overpass_za_db:/db
+    networks:
+      - capewise_overpass_internal
+    mem_limit: 4g
+    cpus: "2.0"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1/api/status"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 300s
+
+volumes:
+  overpass_za_db:
+    driver: local
+
+networks:
+  capewise_overpass_internal:
+    driver: bridge
+    internal: true

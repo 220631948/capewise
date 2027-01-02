@@ -289,12 +289,11 @@ const SERVER_ONLY_SRC_FILES = new Set([
   'src/services/commercial/PaymentGatewayService.ts',
   'src/services/tenancy/InviteEmailService.ts',
   'src/services/suburbRegistryService.ts',
+  'src/services/overpass/overpassGateway.ts',
 ]);
 
 const REQUIRED_PROXIED_GEOSPATIAL_HOSTS = [
   'esapqa.capetown.gov.za',
-  'overpass-api.de',
-  'overpass.kumi.systems',
   'earthquake.usgs.gov',
   'planetarycomputer.microsoft.com',
 ];

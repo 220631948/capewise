@@ -305,34 +305,29 @@ describe('OsmTransportProvider — strict transit classification, health probe, 
     assert.ok(result.error && result.error.includes('Overpass transit query failed'));
   });
 
-  it('probes Overpass mirrors in checkHealth and reports offline, degraded, and ready accurately', async () => {
+  it('probes the active Overpass endpoint via the shared gateway in checkHealth and reports offline and ready accurately', async () => {
     const provider = new OsmTransportProvider();
 
-    // All mirrors fail -> offline
+    // Active endpoint fails -> offline (single probe, no parallel multi-mirror storm)
+    let probeCalls = 0;
     globalThis.fetch = (async (_url, init) => {
+      probeCalls += 1;
       assert.ok(init?.signal, 'Health probe must attach AbortSignal timeout');
       throw new Error('network down');
     }) as typeof fetch;
     const offline = await provider.checkHealth();
     assert.strictEqual(offline.status, 'offline');
+    assert.strictEqual(probeCalls, 1);
 
-    // One mirror succeeds, one fails -> degraded
-    let callIndex = 0;
+    // Active endpoint succeeds -> ready
+    probeCalls = 0;
     globalThis.fetch = (async () => {
-      callIndex++;
-      if (callIndex === 1) {
-        return new Response(JSON.stringify({ elements: [] }), { status: 200 });
-      }
-      return new Response('Gateway Timeout', { status: 504 });
+      probeCalls += 1;
+      return new Response(JSON.stringify({ elements: [] }), { status: 200 });
     }) as typeof fetch;
-    const degraded = await provider.checkHealth();
-    assert.strictEqual(degraded.status, 'degraded');
-
-    // All mirrors succeed -> ready
-    globalThis.fetch = (async () =>
-      new Response(JSON.stringify({ elements: [] }), { status: 200 })) as typeof fetch;
     const ready = await provider.checkHealth();
     assert.strictEqual(ready.status, 'ready');
+    assert.strictEqual(probeCalls, 1);
   });
 });
 
