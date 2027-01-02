@@ -570,4 +570,64 @@ describe('MCP tool response budget enforcement across bridged, agent, and legacy
       await close();
     }
   });
+
+  it('publishes configured osm_geocoder hosts in _meta.egress and derives openWorldHint from tool.egress', async () => {
+    const prevNominatim = process.env.GEOCODER_NOMINATIM_BASE_URL;
+    const prevLegacyNominatim = process.env.NOMINATIM_BASE_URL;
+    const prevOpenCage = process.env.OPENCAGE_API_KEY;
+    const prevGeocodingKey = process.env.GEOCODING_API_KEY;
+
+    try {
+      // 1. Configured geocoder publishes host in _meta.egress and sets openWorldHint: true
+      process.env.GEOCODER_NOMINATIM_BASE_URL = 'https://nominatim.internal.test';
+      delete process.env.NOMINATIM_BASE_URL;
+      delete process.env.OPENCAGE_API_KEY;
+      delete process.env.GEOCODING_API_KEY;
+
+      const configured = await connectTestMcpClient(
+        { resolveHost: PUBLIC_DNS_STUB },
+        VERIFIED_ACTOR,
+      );
+      try {
+        const listed = await configured.client.listTools();
+        const geocoder = listed.tools.find((t) => t.name === 'osm_geocoder');
+        assert.ok(geocoder, 'osm_geocoder must be listed in MCP tools');
+        assert.equal(geocoder.annotations?.openWorldHint, true);
+        assert.deepEqual(
+          (geocoder._meta as { egress?: string[] } | undefined)?.egress,
+          ['nominatim.internal.test'],
+        );
+      } finally {
+        await configured.close();
+      }
+
+      // 2. Unconfigured geocoder reports empty _meta.egress and openWorldHint: false
+      delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      const unconfigured = await connectTestMcpClient(
+        { resolveHost: PUBLIC_DNS_STUB },
+        VERIFIED_ACTOR,
+      );
+      try {
+        const listed = await unconfigured.client.listTools();
+        const geocoder = listed.tools.find((t) => t.name === 'osm_geocoder');
+        assert.ok(geocoder, 'osm_geocoder must be listed in MCP tools');
+        assert.equal(geocoder.annotations?.openWorldHint, false);
+        assert.deepEqual(
+          (geocoder._meta as { egress?: string[] } | undefined)?.egress,
+          [],
+        );
+      } finally {
+        await unconfigured.close();
+      }
+    } finally {
+      if (prevNominatim === undefined) delete process.env.GEOCODER_NOMINATIM_BASE_URL;
+      else process.env.GEOCODER_NOMINATIM_BASE_URL = prevNominatim;
+      if (prevLegacyNominatim === undefined) delete process.env.NOMINATIM_BASE_URL;
+      else process.env.NOMINATIM_BASE_URL = prevLegacyNominatim;
+      if (prevOpenCage === undefined) delete process.env.OPENCAGE_API_KEY;
+      else process.env.OPENCAGE_API_KEY = prevOpenCage;
+      if (prevGeocodingKey === undefined) delete process.env.GEOCODING_API_KEY;
+      else process.env.GEOCODING_API_KEY = prevGeocodingKey;
+    }
+  });
 });

@@ -443,68 +443,233 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
     assert.equal((jsonItem.data as { provider?: string }).provider, 'fixture');
   });
 
-  it('runs osm_geocoder via injected deps.geocoder with egress: [] even when resolveHost returns private IPs', async () => {
-    let baseCalled = false;
-    const registry = createDefaultRegistry(
+  it('supports explicit private-host and cleartext HTTP allowlists while unconditionally blocking cloud metadata and link-local ranges', async () => {
+    let baseCalls = 0;
+    const okFetch = (async () => {
+      baseCalls += 1;
+      return new Response('[]', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    // Allowlisted self-hosted HTTP + private-IP host succeeds
+    const allowlistedFetch = createToolEgressFetch({
+      toolName: 'osm_geocoder',
+      allowedHosts: ['nominatim-geocoder'],
+      allowedPrivateHosts: ['nominatim-geocoder'],
+      allowedHttpHosts: ['nominatim-geocoder'],
+      baseFetch: okFetch,
+      resolveHost: async () => [{ address: '172.18.0.2', family: 4 }],
+    });
+    const okRes = await allowlistedFetch('http://nominatim-geocoder:8080/search?q=Cape+Town');
+    assert.equal(okRes.status, 200);
+    assert.equal(baseCalls, 1);
+
+    // Unallowlisted cleartext HTTP is still blocked even when private IP is allowlisted
+    const httpsOnlyPrivateFetch = createToolEgressFetch({
+      toolName: 'osm_geocoder',
+      allowedHosts: ['nominatim.internal.capewise.co.za'],
+      allowedPrivateHosts: ['nominatim.internal.capewise.co.za'],
+      baseFetch: okFetch,
+      resolveHost: async () => [{ address: '10.0.0.15', family: 4 }],
+    });
+    await assert.rejects(
+      () => httpsOnlyPrivateFetch('http://nominatim.internal.capewise.co.za/search?q=Cape+Town'),
+      (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_HTTPS_REQUIRED'
+    );
+    const httpsPrivateRes = await httpsOnlyPrivateFetch(
+      'https://nominatim.internal.capewise.co.za/search?q=Cape+Town'
+    );
+    assert.equal(httpsPrivateRes.status, 200);
+    assert.equal(baseCalls, 2);
+
+    // Cloud metadata and link-local ranges are ALWAYS blocked even when explicitly allowlisted
+    const metadataCases = [
+      {
+        label: '169.254.169.254 DNS resolution on allowlisted host',
+        url: 'http://nominatim-geocoder:8080/search?q=test',
+        allowedHosts: ['nominatim-geocoder'],
+        allowedPrivateHosts: ['nominatim-geocoder'],
+        allowedHttpHosts: ['nominatim-geocoder'],
+        records: [{ address: '169.254.169.254', family: 4 }],
+      },
+      {
+        label: '169.254.0.0/16 DNS rebinding mixed record on allowlisted host',
+        url: 'http://nominatim-geocoder:8080/search?q=test',
+        allowedHosts: ['nominatim-geocoder'],
+        allowedPrivateHosts: ['nominatim-geocoder'],
+        allowedHttpHosts: ['nominatim-geocoder'],
+        records: [
+          { address: '172.18.0.2', family: 4 },
+          { address: '169.254.12.34', family: 4 },
+        ],
+      },
+      {
+        label: 'IPv6 link-local fe80::1 DNS resolution on allowlisted host',
+        url: 'https://nominatim.internal.capewise.co.za/search?q=test',
+        allowedHosts: ['nominatim.internal.capewise.co.za'],
+        allowedPrivateHosts: ['nominatim.internal.capewise.co.za'],
+        allowedHttpHosts: [],
+        records: [{ address: 'fe80::1', family: 6 }],
+      },
+      {
+        label: 'IPv4-mapped IPv6 metadata ::ffff:169.254.169.254',
+        url: 'https://nominatim.internal.capewise.co.za/search?q=test',
+        allowedHosts: ['nominatim.internal.capewise.co.za'],
+        allowedPrivateHosts: ['nominatim.internal.capewise.co.za'],
+        allowedHttpHosts: [],
+        records: [{ address: '::ffff:169.254.169.254', family: 6 }],
+      },
+      {
+        label: 'Literal 169.254.169.254 even if listed in all allowlists',
+        url: 'http://169.254.169.254/latest/meta-data/',
+        allowedHosts: ['169.254.169.254'],
+        allowedPrivateHosts: ['169.254.169.254'],
+        allowedHttpHosts: ['169.254.169.254'],
+        records: [{ address: '169.254.169.254', family: 4 }],
+      },
+      {
+        label: 'Literal IPv6 link-local [fe80::1] even if listed in all allowlists',
+        url: 'http://[fe80::1]/latest/meta-data/',
+        allowedHosts: ['[fe80::1]'],
+        allowedPrivateHosts: ['[fe80::1]'],
+        allowedHttpHosts: ['[fe80::1]'],
+        records: [{ address: 'fe80::1', family: 6 }],
+      },
+    ];
+
+    for (const tc of metadataCases) {
+      const guarded = createToolEgressFetch({
+        toolName: 'osm_geocoder',
+        allowedHosts: tc.allowedHosts,
+        allowedPrivateHosts: tc.allowedPrivateHosts,
+        allowedHttpHosts: tc.allowedHttpHosts,
+        baseFetch: okFetch,
+        resolveHost: async () => tc.records,
+      });
+      await assert.rejects(
+        () => guarded(tc.url),
+        (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_PRIVATE_IP',
+        `Expected EGRESS_PRIVATE_IP for ${tc.label}`
+      );
+    }
+    assert.equal(baseCalls, 2, 'Blocked metadata targets must never invoke baseFetch');
+  });
+
+  it('routes osm_geocoder through registry egress guard, blocks unallowlisted private/metadata IPs, and allows explicitly allowlisted private Nominatim', async () => {
+    const makeGeocoderStub = (
+      baseUrl: string,
+      opts?: { allowedPrivateHosts?: string[]; allowedHttpHosts?: string[] }
+    ) => ({
+      egressHosts: [new URL(baseUrl).hostname],
+      allowedPrivateHosts: opts?.allowedPrivateHosts,
+      allowedHttpHosts: opts?.allowedHttpHosts,
+      forward: async (
+        _input: { query: string; limit?: number },
+        _ctx: unknown,
+        callOpts?: { fetchImpl?: typeof fetch }
+      ) => {
+        const res = await (callOpts?.fetchImpl ?? fetch)(`${baseUrl}/search?q=Sea+Point`);
+        assert.equal(res.status, 200);
+        return {
+          source: 'nominatim' as const,
+          providerBaseUrl: baseUrl,
+          results: [
+            {
+              address: 'Sea Point, Cape Town, South Africa',
+              lat: -33.9168,
+              lng: 18.3879,
+              source: 'nominatim' as const,
+              confidence: 0.88,
+              osm: {
+                osmType: 'node',
+                osmId: 777,
+                category: 'place',
+                type: 'suburb',
+                importance: 0.88,
+              },
+            },
+          ],
+        };
+      },
+      reverse: async () => {
+        throw new Error('unexpected reverse call');
+      },
+    });
+
+    // 1. Unallowlisted private IP (10.0.0.15) is blocked with EgressPolicyError
+    let blockedBaseCalls = 0;
+    const blockedRegistry = createDefaultRegistry(
       makeBaseDeps({
         fetch: (async () => {
-          baseCalled = true;
-          return new Response('{}', { status: 200 });
+          blockedBaseCalls += 1;
+          return new Response('[]', { status: 200 });
         }) as unknown as typeof fetch,
         resolveHost: async () => [{ address: '10.0.0.15', family: 4 }],
-        geocoder: {
-          forward: async () => ({
-            source: 'nominatim',
-            providerBaseUrl: 'http://nominatim-geocoder:8080',
-            results: [
-              {
-                address: 'Sea Point, Cape Town, South Africa',
-                lat: -33.9168,
-                lng: 18.3879,
-                source: 'nominatim',
-                confidence: 0.88,
-                osm: {
-                  osmType: 'node',
-                  osmId: 777,
-                  category: 'place',
-                  type: 'suburb',
-                  importance: 0.88,
-                },
-              },
-            ],
-          }),
-          reverse: async () => ({
-            source: 'nominatim',
-            providerBaseUrl: 'https://nominatim.internal.capewise.co.za',
-            results: [
-              {
-                address: 'Sea Point, Cape Town, South Africa',
-                lat: -33.9168,
-                lng: 18.3879,
-                source: 'nominatim',
-                confidence: 0.88,
-                osm: {
-                  osmType: 'node',
-                  osmId: 777,
-                  category: 'place',
-                  type: 'suburb',
-                  importance: 0.88,
-                },
-              },
-            ],
-          }),
-        },
+        geocoder: makeGeocoderStub('https://nominatim.internal.capewise.co.za'),
+      })
+    );
+    const blockedTool = findTool(blockedRegistry, 'osm_geocoder');
+    assert.deepEqual(blockedTool.egress, ['nominatim.internal.capewise.co.za']);
+    await assert.rejects(
+      async () => {
+        await blockedTool.handler(
+          { query: 'Sea Point, Cape Town' },
+          { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-geo-block', budgetRemainingCent: 100 }
+        );
+      },
+      (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_PRIVATE_IP'
+    );
+    assert.equal(blockedBaseCalls, 0);
+
+    // 2. Cloud metadata (169.254.169.254) is blocked even when private host is allowlisted
+    const metadataRegistry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () => {
+          blockedBaseCalls += 1;
+          return new Response('[]', { status: 200 });
+        }) as unknown as typeof fetch,
+        resolveHost: async () => [{ address: '169.254.169.254', family: 4 }],
+        geocoder: makeGeocoderStub('http://nominatim-geocoder:8080', {
+          allowedPrivateHosts: ['nominatim-geocoder'],
+          allowedHttpHosts: ['nominatim-geocoder'],
+        }),
+      })
+    );
+    const metadataTool = findTool(metadataRegistry, 'osm_geocoder');
+    await assert.rejects(
+      async () => {
+        await metadataTool.handler(
+          { query: 'Sea Point, Cape Town' },
+          { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-geo-meta', budgetRemainingCent: 100 }
+        );
+      },
+      (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_PRIVATE_IP'
+    );
+    assert.equal(blockedBaseCalls, 0);
+
+    // 3. Explicitly allowlisted self-hosted HTTP Nominatim succeeds through guarded baseFetch
+    let allowedBaseCalls = 0;
+    const allowedRegistry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () => {
+          allowedBaseCalls += 1;
+          return new Response('[]', { status: 200 });
+        }) as unknown as typeof fetch,
+        resolveHost: async () => [{ address: '172.18.0.2', family: 4 }],
+        geocoder: makeGeocoderStub('http://nominatim-geocoder:8080', {
+          allowedPrivateHosts: ['nominatim-geocoder'],
+          allowedHttpHosts: ['nominatim-geocoder'],
+        }),
       })
     );
 
-    const geocoderTool = findTool(registry, 'osm_geocoder');
-    assert.deepEqual(geocoderTool.egress, []);
+    const allowedTool = findTool(allowedRegistry, 'osm_geocoder');
+    assert.deepEqual(allowedTool.egress, ['nominatim-geocoder']);
 
-    const result = await geocoderTool.handler(
+    const result = await allowedTool.handler(
       { query: 'Sea Point, Cape Town' },
       { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-geo', budgetRemainingCent: 100 }
     );
-    assert.equal(baseCalled, false, 'osm_geocoder must not call guarded baseFetch directly');
+    assert.equal(allowedBaseCalls, 1, 'osm_geocoder must route through registry-guarded baseFetch');
     assert.equal(result.evidence.length, 1);
     assert.equal(result.evidence[0].sourceUrl, 'http://nominatim-geocoder:8080/');
     assert.match(result.evidence[0].assertions[1], /OpenStreetMap contributors \(ODbL\)/);

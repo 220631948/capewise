@@ -572,6 +572,81 @@ describe('Centralized Nominatim Gateway', () => {
     assert.equal(upstreamCalls, 1, 'persistent cache hit must avoid upstream fetch');
   });
 
+  test('getNominatimBaseUrl rejects cloud metadata, embedded credentials, and non-allowlisted HTTP in production', () => {
+    assert.throws(
+      () =>
+        getNominatimBaseUrl({
+          NODE_ENV: 'development',
+          GEOCODER_NOMINATIM_BASE_URL: 'http://169.254.169.254',
+        }),
+      /cloud metadata|link-local/i,
+    );
+    assert.throws(
+      () =>
+        getNominatimBaseUrl({
+          NODE_ENV: 'production',
+          GEOCODER_NOMINATIM_BASE_URL: 'http://169.254.169.254/latest/meta-data/',
+          GEOCODER_ALLOWED_HTTP_HOSTS: '169.254.169.254',
+        }),
+      /cloud metadata|link-local/i,
+    );
+    assert.throws(
+      () =>
+        getNominatimBaseUrl({
+          NODE_ENV: 'production',
+          GEOCODER_NOMINATIM_BASE_URL: 'http://[fe80::1]:8080',
+          GEOCODER_ALLOWED_HTTP_HOSTS: '[fe80::1]',
+        }),
+      /cloud metadata|link-local/i,
+    );
+    assert.throws(
+      () =>
+        getNominatimBaseUrl({
+          NODE_ENV: 'production',
+          GEOCODER_NOMINATIM_BASE_URL: 'https://user:secret@nominatim.internal.capewise.co.za',
+        }),
+      /embedded credentials/i,
+    );
+    assert.throws(
+      () =>
+        getNominatimBaseUrl({
+          NODE_ENV: 'production',
+          GEOCODER_NOMINATIM_BASE_URL: 'http://nominatim-geocoder:8080',
+        }),
+      /https: in production/i,
+    );
+    assert.equal(
+      hasPrivateNominatimBaseUrl({
+        NODE_ENV: 'production',
+        GEOCODER_NOMINATIM_BASE_URL: 'http://169.254.169.254',
+      }),
+      false,
+    );
+    assert.equal(
+      hasPrivateNominatimBaseUrl({
+        NODE_ENV: 'production',
+        GEOCODER_NOMINATIM_BASE_URL: 'http://nominatim-geocoder:8080',
+      }),
+      false,
+    );
+    assert.equal(
+      getNominatimBaseUrl({
+        NODE_ENV: 'production',
+        GEOCODER_NOMINATIM_BASE_URL: 'http://nominatim-geocoder:8080/',
+        GEOCODER_ALLOWED_HTTP_HOSTS: 'nominatim-geocoder',
+      }),
+      'http://nominatim-geocoder:8080',
+    );
+    assert.equal(
+      hasPrivateNominatimBaseUrl({
+        NODE_ENV: 'production',
+        GEOCODER_NOMINATIM_BASE_URL: 'http://nominatim-geocoder:8080/',
+        GEOCODER_ALLOWED_HTTP_HOSTS: 'nominatim-geocoder',
+      }),
+      true,
+    );
+  });
+
   test('docs/planning/08-licence-registry.json includes approved DATA-042 entry for OpenStreetMap Nominatim', () => {
     const raw = readFileSync(
       resolve(process.cwd(), 'docs/planning/08-licence-registry.json'),

@@ -70,13 +70,35 @@ export class EgressPolicyError extends Error {
   }
 }
 
-function isPrivateIpv4(address: string): boolean {
+const CLOUD_METADATA_HOSTNAMES = new Set([
+  'metadata.google.internal',
+  'metadata.goog',
+]);
+
+function parseIpv4Octets(address: string): number[] | null {
   const parts = address.split('.');
   if (parts.length !== 4) {
-    return false;
+    return null;
   }
   const octets = parts.map((p) => (/^\d+$/.test(p) ? Number(p) : NaN));
   if (octets.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) {
+    return null;
+  }
+  return octets;
+}
+
+function isLinkLocalIpv4(address: string): boolean {
+  const octets = parseIpv4Octets(address);
+  if (!octets) {
+    return false;
+  }
+  const [a, b] = octets;
+  return a === 169 && b === 254; // 169.254.0.0/16 link-local / cloud metadata
+}
+
+function isPrivateIpv4(address: string): boolean {
+  const octets = parseIpv4Octets(address);
+  if (!octets) {
     return false;
   }
 
@@ -90,6 +112,77 @@ function isPrivateIpv4(address: string): boolean {
     (a === 172 && b >= 16 && b <= 31) || // 172.16.0.0/12 private
     (a === 192 && b === 168) // 192.168.0.0/16 private
   );
+}
+
+function extractMappedIpv4(normalizedV6: string): string | null {
+  if (!normalizedV6.startsWith('::ffff:')) {
+    return null;
+  }
+  const mapped = normalizedV6.slice('::ffff:'.length);
+  if (parseIpv4Octets(mapped)) {
+    return mapped;
+  }
+  const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
+  if (hexMatch) {
+    const hi = parseInt(hexMatch[1], 16);
+    const lo = parseInt(hexMatch[2], 16);
+    return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  }
+  return null;
+}
+
+/**
+ * Checks whether an IPv4 or IPv6 address belongs to cloud metadata or
+ * link-local ranges (`169.254.0.0/16`, `169.254.169.254`, IPv4-mapped
+ * `::ffff:169.254.0.0/16`, or IPv6 `fe80::/10`). These ranges are
+ * unconditionally blocked even when private-host allowlists are configured.
+ */
+export function isCloudMetadataOrLinkLocalIp(address: string, family?: number): boolean {
+  const raw = address.trim().toLowerCase();
+  if (!raw) {
+    return false;
+  }
+
+  const unbracketed =
+    raw.startsWith('[') && raw.endsWith(']') ? raw.slice(1, -1) : raw;
+  const normalized = unbracketed.split('%')[0];
+
+  if (isLinkLocalIpv4(normalized)) {
+    return true;
+  }
+
+  const isV6 = family === 6 || normalized.includes(':');
+  if (!isV6) {
+    return false;
+  }
+
+  const mappedIpv4 = extractMappedIpv4(normalized);
+  if (mappedIpv4 && isLinkLocalIpv4(mappedIpv4)) {
+    return true;
+  }
+
+  // IPv6 Link-Local Addresses (fe80::/10 -> fe80..febf)
+  if (/^fe[89ab][0-9a-f]:/.test(normalized)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Checks whether a hostname or IP literal targets cloud metadata endpoints or
+ * link-local ranges (`169.254.0.0/16`, `fe80::/10`, `metadata.google.internal`,
+ * `metadata.goog`).
+ */
+export function isCloudMetadataOrLinkLocalHost(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase().replace(/\.+$/, '');
+  if (!normalized) {
+    return false;
+  }
+  if (CLOUD_METADATA_HOSTNAMES.has(normalized)) {
+    return true;
+  }
+  return isCloudMetadataOrLinkLocalIp(normalized);
 }
 
 /**
@@ -127,22 +220,10 @@ export function isPrivateIpAddress(address: string, family?: number): boolean {
     return true;
   }
 
-  // IPv4-mapped IPv6 in dotted-quad form (::ffff:127.0.0.1)
-  if (normalized.startsWith('::ffff:')) {
-    const mapped = normalized.slice('::ffff:'.length);
-    if (isPrivateIpv4(mapped)) {
-      return true;
-    }
-    // IPv4-mapped IPv6 in hex form (::ffff:7f00:1 or ::ffff:7f00:0001)
-    const hexMatch = /^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(mapped);
-    if (hexMatch) {
-      const hi = parseInt(hexMatch[1], 16);
-      const lo = parseInt(hexMatch[2], 16);
-      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
-      if (isPrivateIpv4(dotted)) {
-        return true;
-      }
-    }
+  // IPv4-mapped IPv6 in dotted-quad or hex form (::ffff:127.0.0.1 / ::ffff:7f00:1)
+  const mappedIpv4 = extractMappedIpv4(normalized);
+  if (mappedIpv4 && isPrivateIpv4(mappedIpv4)) {
+    return true;
   }
 
   // IPv6 Unique Local Addresses (fc00::/7 -> fc00..fdff)
@@ -163,6 +244,16 @@ export interface ToolEgressFetchOptions {
   allowedHosts: readonly string[];
   baseFetch: typeof fetch;
   resolveHost?: HostResolver;
+  /**
+   * Explicit allowlist of trusted internal hostnames permitted to resolve to
+   * private/loopback/ULA IPs. Cloud metadata and link-local ranges
+   * (`169.254.0.0/16`, `fe80::/10`) remain unconditionally blocked.
+   */
+  allowedPrivateHosts?: readonly string[];
+  /**
+   * Explicit allowlist of trusted hostnames permitted to use cleartext `http:`.
+   */
+  allowedHttpHosts?: readonly string[];
 }
 
 function extractRawUrl(input: Parameters<typeof fetch>[0]): string | null {
@@ -184,23 +275,33 @@ function normalizeResolvedAddresses(
   return Array.isArray(resolved) ? resolved : [resolved];
 }
 
+function normalizeHostSet(hosts?: readonly string[]): Set<string> {
+  return new Set(
+    (hosts ?? [])
+      .map((host) => host.trim().toLowerCase().replace(/\.+$/, ''))
+      .filter((host) => host.length > 0)
+  );
+}
+
 /**
  * Wraps `baseFetch` with strict per-tool egress and SSRF checks:
  * 1. Denies all outbound requests if `allowedHosts` is empty.
- * 2. Requires a valid absolute `https:` URL with no embedded credentials.
+ * 2. Requires a valid absolute `https:` URL (or `http:` only for explicitly
+ *    allowlisted `allowedHttpHosts`) with no embedded credentials.
  * 3. Requires an exact hostname match against `allowedHosts`.
- * 4. Blocks private/loopback/link-local/CGNAT/ULA literal IPs and DNS resolutions.
- * 5. Forces `redirect: 'manual'` and rejects any `3xx` redirect response.
+ * 4. Unconditionally blocks cloud metadata and link-local ranges
+ *    (`169.254.0.0/16`, `fe80::/10`, `metadata.google.internal`, `metadata.goog`).
+ * 5. Blocks private/loopback/CGNAT/ULA literal IPs and DNS resolutions unless
+ *    the hostname is explicitly listed in `allowedPrivateHosts`.
+ * 6. Forces `redirect: 'manual'` and rejects any `3xx` redirect response.
  */
 export function createToolEgressFetch(
   options: ToolEgressFetchOptions
 ): typeof fetch {
   const { toolName, baseFetch, resolveHost } = options;
-  const allowedHostSet = new Set(
-    options.allowedHosts
-      .map((host) => host.trim().toLowerCase())
-      .filter((host) => host.length > 0)
-  );
+  const allowedHostSet = normalizeHostSet(options.allowedHosts);
+  const allowedPrivateHostSet = normalizeHostSet(options.allowedPrivateHosts);
+  const allowedHttpHostSet = normalizeHostSet(options.allowedHttpHosts);
 
   return (async (
     input: Parameters<typeof fetch>[0],
@@ -234,11 +335,15 @@ export function createToolEgressFetch(
       );
     }
 
-    if (parsedUrl.protocol !== 'https:') {
+    const hostname = parsedUrl.hostname.toLowerCase().replace(/\.+$/, '');
+    const isAllowlistedHttp =
+      parsedUrl.protocol === 'http:' && allowedHttpHostSet.has(hostname);
+
+    if (parsedUrl.protocol !== 'https:' && !isAllowlistedHttp) {
       throw new EgressPolicyError(
         'EGRESS_HTTPS_REQUIRED',
         toolName,
-        `Tool "${toolName}" blocked non-HTTPS protocol "${parsedUrl.protocol}" for host "${parsedUrl.hostname}"`
+        `Tool "${toolName}" blocked non-HTTPS protocol "${parsedUrl.protocol}" for host "${hostname}"`
       );
     }
 
@@ -246,11 +351,10 @@ export function createToolEgressFetch(
       throw new EgressPolicyError(
         'EGRESS_CREDENTIALS_FORBIDDEN',
         toolName,
-        `Tool "${toolName}" blocked URL with embedded credentials for host "${parsedUrl.hostname}"`
+        `Tool "${toolName}" blocked URL with embedded credentials for host "${hostname}"`
       );
     }
 
-    const hostname = parsedUrl.hostname.toLowerCase();
     if (!allowedHostSet.has(hostname)) {
       throw new EgressPolicyError(
         'EGRESS_HOST_NOT_ALLOWED',
@@ -259,7 +363,17 @@ export function createToolEgressFetch(
       );
     }
 
-    if (isPrivateIpAddress(hostname)) {
+    if (isCloudMetadataOrLinkLocalHost(hostname)) {
+      throw new EgressPolicyError(
+        'EGRESS_PRIVATE_IP',
+        toolName,
+        `Tool "${toolName}" blocked cloud metadata or link-local target "${hostname}"`
+      );
+    }
+
+    const isAllowlistedPrivateHost = allowedPrivateHostSet.has(hostname);
+
+    if (isPrivateIpAddress(hostname) && !isAllowlistedPrivateHost) {
       throw new EgressPolicyError(
         'EGRESS_PRIVATE_IP',
         toolName,
@@ -277,7 +391,14 @@ export function createToolEgressFetch(
         );
       }
       for (const record of records) {
-        if (isPrivateIpAddress(record.address, record.family)) {
+        if (isCloudMetadataOrLinkLocalIp(record.address, record.family)) {
+          throw new EgressPolicyError(
+            'EGRESS_PRIVATE_IP',
+            toolName,
+            `Tool "${toolName}" blocked cloud metadata or link-local IP resolution ${hostname} -> ${record.address}`
+          );
+        }
+        if (isPrivateIpAddress(record.address, record.family) && !isAllowlistedPrivateHost) {
           throw new EgressPolicyError(
             'EGRESS_PRIVATE_IP',
             toolName,

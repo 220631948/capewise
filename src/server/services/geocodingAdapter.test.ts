@@ -40,6 +40,7 @@ import {
   forwardGeocode,
   getConfiguredGeocoderEgressHosts,
   isPublicNominatimHost,
+  parseValidatedBaseUrl,
   resolveGeocoderConfig,
   reverseGeocode,
 } from './geocodingAdapter.ts';
@@ -47,7 +48,12 @@ import {
   clearEnrichmentCachesForTesting,
   enrichCsvBatch,
 } from './csvEnrichmentService.ts';
-import { createDefaultRegistry, createOsmGeocoderTool, findTool } from '../../agent-core/index.ts';
+import {
+  EgressPolicyError,
+  createDefaultRegistry,
+  createOsmGeocoderTool,
+  findTool,
+} from '../../agent-core/index.ts';
 import { MAX_RESPONSE_BYTES } from '../../agent-core/tools/boundedFetch.ts';
 import { resetNominatimGatewayForTesting } from '../../services/geocoding/nominatimGateway.ts';
 import { ProxyLruCache, createProxyHandlers } from '../http/proxyCoordinator.ts';
@@ -346,7 +352,7 @@ describe('osm_geocoder migration & dynamic egress', () => {
           newId: () => 'id-1',
         });
 
-        assert.deepEqual(tool.egress, []);
+        assert.deepEqual(tool.egress, ['nominatim.internal.capewise.co.za']);
 
         const res = await tool.handler(
           { query: 'Cape Town', limit: 1 },
@@ -379,17 +385,23 @@ describe('osm_geocoder migration & dynamic egress', () => {
     );
   });
 
-  it('succeeds through createDefaultRegistry for HTTP Docker Compose Nominatim and private-IP internal HTTPS Nominatim', async () => {
+  it('succeeds through createDefaultRegistry for explicitly allowlisted HTTP Docker Compose Nominatim and private-IP internal HTTPS Nominatim', async () => {
     const scenarios = [
       {
         label: 'HTTP Docker Compose Nominatim',
         baseUrl: 'http://nominatim-geocoder:8080',
+        hostname: 'nominatim-geocoder',
+        allowedPrivateHosts: 'nominatim-geocoder',
+        allowedHttpHosts: 'nominatim-geocoder',
         resolvedIp: '172.18.0.2',
         query: 'Woodstock, Cape Town',
       },
       {
         label: 'Private-IP HTTPS Nominatim',
         baseUrl: 'https://nominatim.internal.capewise.co.za',
+        hostname: 'nominatim.internal.capewise.co.za',
+        allowedPrivateHosts: 'nominatim.internal.capewise.co.za',
+        allowedHttpHosts: null,
         resolvedIp: '10.0.0.15',
         query: 'Observatory, Cape Town',
       },
@@ -402,6 +414,8 @@ describe('osm_geocoder migration & dynamic egress', () => {
           OPENCAGE_API_KEY: null,
           GEOCODING_API_KEY: null,
           GEOCODER_NOMINATIM_BASE_URL: scenario.baseUrl,
+          GEOCODER_ALLOWED_PRIVATE_HOSTS: scenario.allowedPrivateHosts,
+          GEOCODER_ALLOWED_HTTP_HOSTS: scenario.allowedHttpHosts,
         },
         async () => {
           resetNominatimGatewayForTesting({ minIntervalMs: 0 });
@@ -448,18 +462,17 @@ describe('osm_geocoder migration & dynamic egress', () => {
             );
           }) as unknown as typeof fetch;
 
+          const resolveHost = async () => [{ address: scenario.resolvedIp, family: 4 }];
           const registry = createDefaultRegistry({
-            fetch: (async () => {
-              throw new Error('guarded baseFetch must not be called by osm_geocoder');
-            }) as unknown as typeof fetch,
-            resolveHost: async () => [{ address: scenario.resolvedIp, family: 4 }],
-            geocoder: createAgentGeocoderAdapter({ fetchImpl: upstreamFetch }),
+            fetch: upstreamFetch,
+            resolveHost,
+            geocoder: createAgentGeocoderAdapter({ fetchImpl: upstreamFetch, resolveHost }),
             now: () => new Date('2026-12-31T00:00:00.000Z'),
             newId: () => 'id-reg',
           });
 
           const tool = findTool(registry, 'osm_geocoder');
-          assert.deepEqual(tool.egress, []);
+          assert.deepEqual(tool.egress, [scenario.hostname]);
 
           const ctx = {
             userId: 'u-1',
@@ -496,12 +509,120 @@ describe('osm_geocoder migration & dynamic egress', () => {
     }
   });
 
+  it('hardens parseValidatedBaseUrl and blocks cloud metadata, unallowlisted private IPs, and DNS rebinding on osm_geocoder and direct adapter calls', async () => {
+    // 1. parseValidatedBaseUrl rejects cloud metadata, link-local IPv6, credentials, and unallowlisted HTTP in production
+    assert.throws(
+      () => parseValidatedBaseUrl('http://169.254.169.254', 'GEOCODER_NOMINATIM_BASE_URL', { NODE_ENV: 'development' }),
+      (err: unknown) => err instanceof GeocoderConfigurationError && err.code === 'INVALID_GEOCODER_URL',
+    );
+    assert.throws(
+      () =>
+        parseValidatedBaseUrl('http://169.254.169.254', 'GEOCODER_NOMINATIM_BASE_URL', {
+          NODE_ENV: 'production',
+          GEOCODER_ALLOWED_HTTP_HOSTS: '169.254.169.254',
+        }),
+      (err: unknown) => err instanceof GeocoderConfigurationError && err.code === 'INVALID_GEOCODER_URL',
+    );
+    assert.throws(
+      () => parseValidatedBaseUrl('http://[fe80::1]:8080', 'GEOCODER_NOMINATIM_BASE_URL', { NODE_ENV: 'production' }),
+      (err: unknown) => err instanceof GeocoderConfigurationError && err.code === 'INVALID_GEOCODER_URL',
+    );
+    assert.throws(
+      () =>
+        parseValidatedBaseUrl(
+          'https://user:pass@nominatim.internal.capewise.co.za',
+          'GEOCODER_NOMINATIM_BASE_URL',
+          { NODE_ENV: 'production' },
+        ),
+      (err: unknown) => err instanceof GeocoderConfigurationError && err.code === 'INVALID_GEOCODER_URL',
+    );
+    assert.throws(
+      () =>
+        parseValidatedBaseUrl('http://nominatim-geocoder:8080', 'GEOCODER_NOMINATIM_BASE_URL', {
+          NODE_ENV: 'production',
+        }),
+      (err: unknown) => err instanceof GeocoderConfigurationError && err.code === 'INVALID_GEOCODER_URL',
+    );
+    assert.equal(
+      parseValidatedBaseUrl('http://nominatim-geocoder:8080', 'GEOCODER_NOMINATIM_BASE_URL', {
+        NODE_ENV: 'production',
+        GEOCODER_ALLOWED_HTTP_HOSTS: 'nominatim-geocoder',
+      }).hostname,
+      'nominatim-geocoder',
+    );
+
+    // 2. osm_geocoder and direct adapter calls fail with EgressPolicyError on 169.254.169.254, unallowlisted 10.0.0.15, and DNS rebinding
+    await withEnv(
+      {
+        NODE_ENV: 'production',
+        OPENCAGE_API_KEY: null,
+        GEOCODING_API_KEY: null,
+        GEOCODER_NOMINATIM_BASE_URL: 'https://nominatim.internal.capewise.co.za',
+        GEOCODER_ALLOWED_PRIVATE_HOSTS: null,
+        GEOCODER_ALLOWED_HTTP_HOSTS: null,
+      },
+      async () => {
+        resetNominatimGatewayForTesting({ minIntervalMs: 0 });
+        let upstreamCalls = 0;
+        const stubFetch = (async () => {
+          upstreamCalls += 1;
+          return new Response('[]', { status: 200 });
+        }) as unknown as typeof fetch;
+
+        const ctx = {
+          userId: 'u-1',
+          tenantId: 't-1',
+          sessionId: 's-1',
+          traceId: 'trace-ssrf',
+          budgetRemainingCent: 100,
+        };
+
+        const blockedDnsCases = [
+          [{ address: '169.254.169.254', family: 4 }],
+          [{ address: '10.0.0.15', family: 4 }],
+          [
+            { address: '93.184.216.34', family: 4 },
+            { address: '169.254.169.254', family: 4 },
+          ],
+        ];
+
+        for (const records of blockedDnsCases) {
+          const resolveHost = async () => records;
+          const adapter = createAgentGeocoderAdapter({ fetchImpl: stubFetch, resolveHost });
+          const registry = createDefaultRegistry({
+            fetch: stubFetch,
+            resolveHost,
+            geocoder: adapter,
+            now: () => new Date('2026-12-31T00:00:00.000Z'),
+            newId: () => 'id-ssrf',
+          });
+          const tool = findTool(registry, 'osm_geocoder');
+          assert.deepEqual(tool.egress, ['nominatim.internal.capewise.co.za']);
+
+          await assert.rejects(
+            async () => {
+              await tool.handler({ query: 'Cape Town', limit: 1 }, ctx);
+            },
+            (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_PRIVATE_IP',
+          );
+          await assert.rejects(
+            () => adapter.forward({ query: 'Cape Town', limit: 1 }, ctx),
+            (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_PRIVATE_IP',
+          );
+        }
+        assert.equal(upstreamCalls, 0, 'Blocked SSRF calls must never reach upstream fetch');
+      },
+    );
+  });
+
   it('succeeds through createDefaultRegistry with OpenCage configured and enforces redirect blocking and bounded JSON', async () => {
     await withEnv(
       {
         NODE_ENV: 'production',
         OPENCAGE_API_KEY: 'live_opencage_test_key_123456',
         GEOCODER_NOMINATIM_BASE_URL: null,
+        GEOCODER_ALLOWED_PRIVATE_HOSTS: null,
+        GEOCODER_ALLOWED_HTTP_HOSTS: null,
       },
       async () => {
         const opencageFetch = (async (_input: string | URL | Request, init?: RequestInit) => {
@@ -522,15 +643,20 @@ describe('osm_geocoder migration & dynamic egress', () => {
           );
         }) as unknown as typeof fetch;
 
+        const publicResolveHost = async () => [{ address: '93.184.216.34', family: 4 }];
         const registry = createDefaultRegistry({
-          fetch: (async () => new Response('{}', { status: 500 })) as unknown as typeof fetch,
-          resolveHost: async () => [{ address: '10.0.0.15', family: 4 }],
-          geocoder: createAgentGeocoderAdapter({ fetchImpl: opencageFetch }),
+          fetch: opencageFetch,
+          resolveHost: publicResolveHost,
+          geocoder: createAgentGeocoderAdapter({
+            fetchImpl: opencageFetch,
+            resolveHost: publicResolveHost,
+          }),
           now: () => new Date('2026-12-31T00:00:00.000Z'),
           newId: () => 'id-oc',
         });
 
         const tool = findTool(registry, 'osm_geocoder');
+        assert.deepEqual(tool.egress, ['api.opencagedata.com']);
         const res = await tool.handler(
           { query: 'Gardens, Cape Town', limit: 1 },
           {
@@ -563,6 +689,7 @@ describe('osm_geocoder migration & dynamic egress', () => {
               status: 302,
               headers: { location: 'http://169.254.169.254/latest/meta-data/' },
             })) as unknown as typeof fetch,
+          resolveHost: publicResolveHost,
         });
         await assert.rejects(
           () =>
@@ -570,13 +697,14 @@ describe('osm_geocoder migration & dynamic egress', () => {
               { query: 'Redirect Test', limit: 1 },
               { userId: 'u-1', tenantId: 't-1', sessionId: 's-1', traceId: 't-r', budgetRemainingCent: 100 },
             ),
-          /redirect blocked/i,
+          (err: unknown) => err instanceof EgressPolicyError && err.code === 'EGRESS_REDIRECT_BLOCKED',
         );
 
         // Verify bounded JSON response ceiling (>2 MB rejected)
         const bigBody = `{"results":[{"formatted":"${'x'.repeat(MAX_RESPONSE_BYTES + 100)}","geometry":{"lat":-33.9,"lng":18.4}}]}`;
         const boundedAdapter = createAgentGeocoderAdapter({
           fetchImpl: (async () => new Response(bigBody, { status: 200 })) as unknown as typeof fetch,
+          resolveHost: publicResolveHost,
         });
         await assert.rejects(
           () =>

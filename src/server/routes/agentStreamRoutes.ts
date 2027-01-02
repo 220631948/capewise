@@ -540,7 +540,8 @@ export function createAgentStreamHandlers(deps: AgentStreamRouteDeps = {}) {
         newId: () => crypto.randomUUID(),
         ...(deps.bylawRagSearch ? { bylawRagSearch: deps.bylawRagSearch } : {}),
         geocoder:
-          deps.geocoder ?? createAgentGeocoderAdapter({ fetchImpl: abortableFetch }),
+          deps.geocoder ??
+          createAgentGeocoderAdapter({ fetchImpl: abortableFetch, resolveHost }),
         resolveHost,
       });
 

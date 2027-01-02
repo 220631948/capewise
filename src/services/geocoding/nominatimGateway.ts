@@ -63,6 +63,7 @@ import {
   buildCombinedSignal,
   readBoundedJson,
 } from '../../agent-core/tools/boundedFetch';
+import { isCloudMetadataOrLinkLocalHost } from '../../agent-core/security/egressGuard';
 
 export const DEFAULT_NOMINATIM_BASE_URL = 'https://nominatim.openstreetmap.org';
 export const PUBLIC_NOMINATIM_HOST = 'nominatim.openstreetmap.org';
@@ -229,25 +230,57 @@ function isPlaceholderContact(value: string): boolean {
   return host !== null && isPlaceholderHost(host);
 }
 
+function parseAllowedHttpHosts(env: NodeJS.ProcessEnv): Set<string> {
+  const raw = env.GEOCODER_ALLOWED_HTTP_HOSTS;
+  if (!raw) return new Set();
+  const hosts = new Set<string>();
+  for (const part of raw.split(',')) {
+    const normalized = part.trim().toLowerCase().replace(/\.+$/, '');
+    if (!normalized || isCloudMetadataOrLinkLocalHost(normalized)) continue;
+    hosts.add(normalized);
+  }
+  return hosts;
+}
+
 /**
  * Resolves the configured Nominatim base URL.
  * Uses GEOCODER_NOMINATIM_BASE_URL or NOMINATIM_BASE_URL when set to a valid
  * http(s) URL, otherwise defaults to the public OSM Nominatim endpoint.
+ * Rejects cloud metadata / link-local hosts, embedded credentials, and
+ * non-allowlisted cleartext `http:` URLs in production.
  */
 export function getNominatimBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
   const raw = env.GEOCODER_NOMINATIM_BASE_URL?.trim() || env.NOMINATIM_BASE_URL?.trim();
   if (!raw) {
     return DEFAULT_NOMINATIM_BASE_URL;
   }
+  let parsed: URL;
   try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return DEFAULT_NOMINATIM_BASE_URL;
-    }
-    return raw.replace(/\/+$/, '');
+    parsed = new URL(raw);
   } catch {
     return DEFAULT_NOMINATIM_BASE_URL;
   }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return DEFAULT_NOMINATIM_BASE_URL;
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Configured Nominatim base URL must not include embedded credentials.');
+  }
+  const hostname = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (isCloudMetadataOrLinkLocalHost(hostname)) {
+    throw new Error(
+      `Configured Nominatim base URL must not target cloud metadata or link-local address "${hostname}".`,
+    );
+  }
+  if (env.NODE_ENV === 'production' && parsed.protocol === 'http:') {
+    const allowedHttpHosts = parseAllowedHttpHosts(env);
+    if (!allowedHttpHosts.has(hostname)) {
+      throw new Error(
+        `Configured Nominatim base URL must use https: in production unless "${hostname}" is explicitly allowlisted via GEOCODER_ALLOWED_HTTP_HOSTS.`,
+      );
+    }
+  }
+  return raw.replace(/\/+$/, '');
 }
 
 /** True when the resolved or supplied base URL targets the public OSM Nominatim host. */
@@ -268,11 +301,8 @@ export function hasPrivateNominatimBaseUrl(env: NodeJS.ProcessEnv = process.env)
   const raw = env.GEOCODER_NOMINATIM_BASE_URL?.trim() || env.NOMINATIM_BASE_URL?.trim();
   if (!raw) return false;
   try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      return false;
-    }
-    return !isPublicNominatimHost(raw);
+    const validated = getNominatimBaseUrl(env);
+    return !isPublicNominatimHost(validated);
   } catch {
     return false;
   }
@@ -285,8 +315,8 @@ export function hasPrivateNominatimBaseUrl(env: NodeJS.ProcessEnv = process.env)
  */
 export function getNominatimEgressHosts(): string[] {
   const hosts = new Set<string>([PUBLIC_NOMINATIM_HOST]);
-  const baseUrl = getNominatimBaseUrl();
   try {
+    const baseUrl = getNominatimBaseUrl();
     const hostname = new URL(baseUrl).hostname.toLowerCase();
     if (hostname) {
       hosts.add(hostname);

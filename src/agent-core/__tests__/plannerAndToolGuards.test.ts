@@ -1384,58 +1384,69 @@ describe('osm_geocoder guards', () => {
     );
   });
 
-  it('succeeds through createDefaultRegistry with injected deps.geocoder even when resolveHost returns private IPs', async () => {
+  it('succeeds through createDefaultRegistry with allowlisted deps.geocoder and passes guarded deps.fetch', async () => {
     let baseFetchCalls = 0;
     const geocoder: AgentGeocoderAdapter = {
-      forward: async ({ query }) => ({
-        source: 'nominatim',
-        providerBaseUrl: 'http://nominatim-geocoder:8080',
-        results: [
-          {
-            address: `${query}, Western Cape, South Africa`,
-            lat: -33.9249,
-            lng: 18.4241,
-            source: 'nominatim',
-            confidence: 0.9,
-            osm: {
-              placeId: 1,
-              osmType: 'node',
-              osmId: 100,
-              category: 'place',
-              type: 'city',
-              importance: 0.9,
+      egressHosts: ['nominatim-geocoder', 'nominatim.internal.capewise.co.za'],
+      allowedPrivateHosts: ['nominatim-geocoder', 'nominatim.internal.capewise.co.za'],
+      allowedHttpHosts: ['nominatim-geocoder'],
+      forward: async ({ query }, _ctx, callOpts) => {
+        assert.equal(typeof callOpts?.fetchImpl, 'function', 'osm_geocoder must pass guarded fetchImpl');
+        await callOpts!.fetchImpl!('http://nominatim-geocoder:8080/search?q=Cape+Town');
+        return {
+          source: 'nominatim',
+          providerBaseUrl: 'http://nominatim-geocoder:8080',
+          results: [
+            {
+              address: `${query}, Western Cape, South Africa`,
+              lat: -33.9249,
+              lng: 18.4241,
+              source: 'nominatim',
+              confidence: 0.9,
+              osm: {
+                placeId: 1,
+                osmType: 'node',
+                osmId: 100,
+                category: 'place',
+                type: 'city',
+                importance: 0.9,
+              },
             },
-          },
-        ],
-      }),
-      reverse: async ({ lat, lng }) => ({
-        source: 'nominatim',
-        providerBaseUrl: 'https://nominatim.internal.capewise.co.za',
-        results: [
-          {
-            address: 'City Hall, Darling Street, Cape Town',
-            lat,
-            lng,
-            source: 'nominatim',
-            confidence: 0.85,
-            osm: {
-              placeId: 2,
-              osmType: 'way',
-              osmId: 200,
-              category: 'building',
-              type: 'civic',
-              importance: 0.85,
+          ],
+        };
+      },
+      reverse: async ({ lat, lng }, _ctx, callOpts) => {
+        assert.equal(typeof callOpts?.fetchImpl, 'function', 'osm_geocoder must pass guarded fetchImpl');
+        await callOpts!.fetchImpl!('https://nominatim.internal.capewise.co.za/reverse?lat=-33.9249');
+        return {
+          source: 'nominatim',
+          providerBaseUrl: 'https://nominatim.internal.capewise.co.za',
+          results: [
+            {
+              address: 'City Hall, Darling Street, Cape Town',
+              lat,
+              lng,
+              source: 'nominatim',
+              confidence: 0.85,
+              osm: {
+                placeId: 2,
+                osmType: 'way',
+                osmId: 200,
+                category: 'building',
+                type: 'civic',
+                importance: 0.85,
+              },
             },
-          },
-        ],
-      }),
+          ],
+        };
+      },
     };
 
     const registry = createDefaultRegistry(
       makeDeps(
         async () => {
           baseFetchCalls += 1;
-          return new Response('{}', { status: 500 });
+          return new Response('{}', { status: 200 });
         },
         {
           geocoder,
@@ -1444,7 +1455,7 @@ describe('osm_geocoder guards', () => {
       )
     );
     const tool = findTool(registry, 'osm_geocoder');
-    assert.deepEqual(tool.egress, []);
+    assert.deepEqual(tool.egress, ['nominatim-geocoder', 'nominatim.internal.capewise.co.za']);
 
     const fwdRes = await tool.handler({ query: 'Cape Town' }, baseCtx);
     assert.equal(fwdRes.evidence.length, 1);
@@ -1457,6 +1468,6 @@ describe('osm_geocoder guards', () => {
     assert.equal(revRes.evidence[0].sourceUrl, 'https://nominatim.internal.capewise.co.za/');
     assert.match(revRes.evidence[0].assertions[0], /City Hall/);
     assert.match(revRes.evidence[0].assertions[1], /OpenStreetMap contributors \(ODbL\)/);
-    assert.equal(baseFetchCalls, 0, 'osm_geocoder must delegate to deps.geocoder instead of guarded deps.fetch');
+    assert.equal(baseFetchCalls, 2, 'osm_geocoder must route forward and reverse calls through guarded deps.fetch');
   });
 });
