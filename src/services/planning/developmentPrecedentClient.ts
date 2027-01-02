@@ -42,6 +42,11 @@ import type {
   DevelopmentPrecedentResult,
   DevelopmentPrecedentTeaserSummary,
 } from '@/types/developmentPrecedent';
+import {
+  extractParcelSg26,
+  extractTrimmedString,
+  fetchParcelWithGuestPreview,
+} from '@/services/parcelClientAdapter';
 
 export interface ParcelPrecedentIdentity {
   sg26: string | null;
@@ -69,19 +74,10 @@ const DEFAULT_TIMEOUT_MS = 15000;
 
 /** Extract sg26 / erf / suburb from a selected cadastral feature. */
 export function extractParcelIdentity(feature: ErfRecord): ParcelPrecedentIdentity {
-  const featAny = feature as unknown as Record<string, any>;
-  const props = (feature.properties ?? {}) as Record<string, any>;
-  const str = (v: unknown): string | null =>
-    typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
-
-  const sg26 =
-    str(featAny.sg26Code) ??
-    str(featAny.SG26_CODE) ??
-    str(props.sg26Code) ??
-    str(props.SG26_CODE) ??
-    str(feature.id);
-  const erfNumber = str(feature.erfNumber) ?? str(props.erfNumber);
-  const suburb = str(feature.suburb) ?? str(props.suburb);
+  const props = (feature.properties ?? {}) as Record<string, unknown>;
+  const sg26 = extractParcelSg26(feature);
+  const erfNumber = extractTrimmedString(feature.erfNumber) ?? extractTrimmedString(props.erfNumber);
+  const suburb = extractTrimmedString(feature.suburb) ?? extractTrimmedString(props.suburb);
   return { sg26, erfNumber, suburb };
 }
 
@@ -110,15 +106,6 @@ export function buildDevelopmentPrecedentSummaryUrl(identity: ParcelPrecedentIde
   return `/api/planning/parcels/${encodeURIComponent(sg)}/development-precedent/summary?${params.toString()}`;
 }
 
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export async function fetchDevelopmentPrecedent(
   identity: ParcelPrecedentIdentity,
   deps: DevelopmentPrecedentClientDeps = {},
@@ -129,91 +116,12 @@ export async function fetchDevelopmentPrecedent(
     return { kind: 'error', status: null, message: 'Parcel identity incomplete: erf number and suburb are required.' };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const getToken = deps.getToken ?? defaultGetToken;
-  const token = await getToken();
-  const trimmedToken = token?.trim() ?? '';
-  const isGuest = !trimmedToken;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  const onExternalAbort = () => controller.abort();
-  if (deps.signal?.aborted) {
-    controller.abort();
-  } else {
-    deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
-  }
-
-  if (isGuest) {
-    try {
-      const response = await fetchImpl(summaryUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (response.status !== 200) {
-        return { kind: 'unauthorized' };
-      }
-      const body = (await response.json().catch(() => null)) as {
-        data?: DevelopmentPrecedentTeaserSummary;
-      } | null;
-      if (!body?.data || body.data.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-        return { kind: 'unauthorized' };
-      }
-      return { kind: 'preview', summary: body.data };
-    } catch {
-      return { kind: 'unauthorized' };
-    } finally {
-      clearTimeout(timer);
-      deps.signal?.removeEventListener('abort', onExternalAbort);
-    }
-  }
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    Authorization: `Bearer ${trimmedToken}`,
-  };
-
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      method: 'GET',
-      headers,
-      signal: controller.signal,
-    });
-  } catch {
-    if (controller.signal.aborted && !deps.signal?.aborted) {
-      return {
-        kind: 'error',
-        status: 504,
-        message: 'Development precedent request timed out. Please try again.',
-      };
-    }
-    return { kind: 'offline' };
-  } finally {
-    clearTimeout(timer);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
-  }
-
-  let body: any;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 200 && body?.data) {
-    return { kind: 'ok', result: body.data as DevelopmentPrecedentResult };
-  }
-  if ((response.status === 502 || response.status === 504) && body?.data?.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-    return { kind: 'unavailable', result: body.data as DevelopmentPrecedentResult };
-  }
-  if (response.status === 401) return { kind: 'unauthorized' };
-  if (response.status === 403) return { kind: 'forbidden' };
-  return {
-    kind: 'error',
-    status: response.status,
-    message: body?.message ?? `Development precedent request failed (HTTP ${response.status}).`,
-  };
+  return fetchParcelWithGuestPreview<DevelopmentPrecedentResult, DevelopmentPrecedentTeaserSummary>({
+    url,
+    summaryUrl,
+    deps,
+    defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
+    timeoutMessage: 'Development precedent request timed out. Please try again.',
+    failurePrefix: 'Development precedent request failed',
+  });
 }

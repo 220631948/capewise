@@ -39,6 +39,12 @@
 import type { ErfRecord } from '@/types/spatial';
 import { resolveApiUrl } from '@/utils/apiConfig';
 import {
+  extractParcelSg26,
+  fetchBoundedJson,
+  getDefaultFirebaseIdToken,
+  mapParcelHttpOutcome,
+} from '@/services/parcelClientAdapter';
+import {
   isValidSg26,
   type ProposalContext,
   type SpatialBlockerContext,
@@ -67,32 +73,12 @@ const DEFAULT_TIMEOUT_MS = 15000;
  * Returns null if no valid 18-26 alphanumeric SG26 key is present.
  */
 export function extractBlockerSg26(feature: ErfRecord): string | null {
-  const featAny = feature as unknown as Record<string, unknown>;
-  const props = (feature.properties ?? {}) as Record<string, unknown>;
-
-  const candidates: unknown[] = [
-    featAny.sg26Code,
-    featAny.SG26_CODE,
-    featAny.sg26,
-    featAny.SG26,
-    props.sg26Code,
-    props.SG26_CODE,
-    props.sg26,
-    props.SG26,
-    feature.propertyId,
-    feature.id,
-  ];
-
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string') {
-      const normalized = candidate.trim().toUpperCase();
-      if (isValidSg26(normalized)) {
-        return normalized;
-      }
-    }
-  }
-
-  return null;
+  return extractParcelSg26(feature, {
+    includeShortKeys: true,
+    includePropertyId: true,
+    uppercase: true,
+    validate: isValidSg26,
+  });
 }
 
 /**
@@ -159,15 +145,6 @@ export function buildBlockerSpatialContext(
   return ctx;
 }
 
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 function defaultIsOnline(): boolean {
   if (typeof navigator !== 'undefined' && typeof navigator.onLine === 'boolean') {
     return navigator.onLine;
@@ -193,7 +170,7 @@ export async function fetchStatutoryBlockers(
     return { kind: 'offline' };
   }
 
-  const getToken = deps.getToken ?? defaultGetToken;
+  const getToken = deps.getToken ?? getDefaultFirebaseIdToken;
   const token = await getToken();
   if (!token || !token.trim()) {
     return {
@@ -202,31 +179,35 @@ export async function fetchStatutoryBlockers(
     };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const url = resolveApiUrl(`/api/permitwise/parcels/${encodeURIComponent(cleanSg26)}/blockers`);
+  const fetched = await fetchBoundedJson<{
+    success?: boolean;
+    assessment?: StatutoryBlockerAssessment;
+    error?: string;
+  }>({
+    url,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      spatialContext: options.spatialContext ?? {},
+      proposal: options.proposal ?? {},
+    }),
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+  });
 
-  let response: Response;
-  try {
-    response = await fetchImpl(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        spatialContext: options.spatialContext ?? {},
-        proposal: options.proposal ?? {},
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
+  if (!fetched.ok) {
     if (!isOnline()) {
       return { kind: 'offline' };
     }
     const isAbort =
-      err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError');
+      fetched.timedOut ||
+      (fetched.error instanceof Error &&
+        (fetched.error.name === 'AbortError' || fetched.error.name === 'TimeoutError'));
     return {
       kind: 'error',
       status: null,
@@ -236,41 +217,30 @@ export async function fetchStatutoryBlockers(
     };
   }
 
-  let body: any;
-  try {
-    body = await response.json();
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 401) {
-    return {
+  return mapParcelHttpOutcome<
+    StatutoryBlockerFetchOutcome,
+    { success?: boolean; assessment?: StatutoryBlockerAssessment; error?: string }
+  >(fetched.status, fetched.body, {
+    onOk: (body) => {
+      if (body?.success !== true || !body?.assessment) return null;
+      const assessment = body.assessment;
+      // Fail-closed guard: never permit a raw "CLEAR" verdict from any upstream payload
+      const rawVerdict = String(assessment.verdict || '').toUpperCase();
+      const safeAssessment: StatutoryBlockerAssessment =
+        rawVerdict === 'CLEAR' || !rawVerdict
+          ? { ...assessment, verdict: 'INSUFFICIENT_EVIDENCE' }
+          : assessment;
+      return { kind: 'ok', assessment: safeAssessment };
+    },
+    onUnauthorized: (body) => ({
       kind: 'unauthorized',
       message: body?.error || 'Sign in to run authenticated statutory blocker screening for this parcel.',
-    };
-  }
-
-  if (response.status === 403) {
-    return {
+    }),
+    onForbidden: (body) => ({
       kind: 'forbidden',
       message: body?.error || 'Your account does not have permission to screen statutory blockers for this parcel.',
-    };
-  }
-
-  if (response.status === 200 && body?.success === true && body?.assessment) {
-    const assessment = body.assessment as StatutoryBlockerAssessment;
-    // Fail-closed guard: never permit a raw "CLEAR" verdict from any upstream payload
-    const rawVerdict = String(assessment.verdict || '').toUpperCase();
-    const safeAssessment: StatutoryBlockerAssessment =
-      rawVerdict === 'CLEAR' || !rawVerdict
-        ? { ...assessment, verdict: 'INSUFFICIENT_EVIDENCE' }
-        : assessment;
-    return { kind: 'ok', assessment: safeAssessment };
-  }
-
-  return {
-    kind: 'error',
-    status: response.status,
-    message: body?.error || `Statutory blocker screening failed (HTTP ${response.status}).`,
-  };
+    }),
+    formatErrorMessage: (status, body) =>
+      body?.error || `Statutory blocker screening failed (HTTP ${status}).`,
+  });
 }

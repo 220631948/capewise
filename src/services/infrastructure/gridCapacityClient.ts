@@ -40,9 +40,12 @@ import type {
   PublicGridCapacityPreview,
 } from '@/types/gridCapacity';
 import {
-  NULL_ISLAND_EPSILON_1E4,
-  extractValidLngLat,
-} from '@/utils/coordinateGuards';
+  extractParcelCenter,
+  extractParcelSg26,
+  fetchBoundedJson,
+  fetchParcelWithGuestPreview,
+  mapStandardFetchFailure,
+} from '@/services/parcelClientAdapter';
 
 export interface ParcelGridIdentity {
   sg26: string | null;
@@ -76,26 +79,10 @@ export type PublicGridCapacityClientDeps = Omit<GridCapacityClientDeps, 'getToke
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 export function extractGridIdentity(feature: ErfRecord): ParcelGridIdentity {
-  const anyFeat = feature as unknown as Record<string, unknown>;
-  const props = (feature.properties ?? {}) as Record<string, unknown>;
-  const str = (v: unknown): string | null =>
-    typeof v === 'string' && v.trim() !== '' ? v.trim() : null;
-
-  const sg26 =
-    str(anyFeat.sg26Code) ??
-    str(anyFeat.SG26_CODE) ??
-    str(props.sg26Code) ??
-    str(props.SG26_CODE) ??
-    str(feature.id);
-
-  const centerCandidate =
-    anyFeat.center ??
-    (anyFeat.centroidLng !== undefined && anyFeat.centroidLat !== undefined
-      ? [anyFeat.centroidLng, anyFeat.centroidLat]
-      : null);
-  const center = extractValidLngLat(centerCandidate, NULL_ISLAND_EPSILON_1E4);
-
-  return { sg26, center };
+  return {
+    sg26: extractParcelSg26(feature),
+    center: extractParcelCenter(feature),
+  };
 }
 
 export function buildGridCapacityUrl(identity: ParcelGridIdentity): string | null {
@@ -118,15 +105,6 @@ export function buildGridCapacitySummaryUrl(identity: ParcelGridIdentity): strin
   return `/api/infrastructure/grid-capacity/summary?${params.toString()}`;
 }
 
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export async function fetchGridCapacity(
   identity: ParcelGridIdentity,
   deps: GridCapacityClientDeps = {},
@@ -137,83 +115,14 @@ export async function fetchGridCapacity(
     return { kind: 'error', status: null, message: 'Parcel coordinates are unavailable.' };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
-  const token = await getToken();
-  const trimmedToken = token?.trim() ?? '';
-  const isGuest = !trimmedToken;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const onExternalAbort = () => controller.abort();
-  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  if (isGuest) {
-    try {
-      const response = await fetchImpl(summaryUrl, {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        signal: controller.signal,
-      });
-      if (response.status !== 200) {
-        return { kind: 'unauthorized' };
-      }
-      const body = (await response.json().catch(() => null)) as {
-        data?: GridCapacityTeaserSummary;
-      } | null;
-      if (!body?.data || body.data.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
-        return { kind: 'unauthorized' };
-      }
-      return { kind: 'preview', summary: body.data };
-    } catch {
-      return { kind: 'unauthorized' };
-    } finally {
-      clearTimeout(timer);
-      deps.signal?.removeEventListener('abort', onExternalAbort);
-    }
-  }
-
-  const headers: Record<string, string> = {
-    Accept: 'application/json',
-    Authorization: `Bearer ${trimmedToken}`,
-  };
-
-  let response: Response;
-  try {
-    response = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
-  } catch {
-    if (controller.signal.aborted && !deps.signal?.aborted) {
-      return { kind: 'error', status: 504, message: 'Grid capacity request timed out. Please try again.' };
-    }
-    return { kind: 'offline' };
-  } finally {
-    clearTimeout(timer);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
-  }
-
-  let body: { data?: GridCapacityResult; message?: string } | null = null;
-  try {
-    body = (await response.json()) as { data?: GridCapacityResult; message?: string };
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 200 && body?.data) {
-    return { kind: 'ok', result: body.data };
-  }
-  if (
-    (response.status === 502 || response.status === 504) &&
-    body?.data?.evidenceTier === 'UPSTREAM_UNAVAILABLE'
-  ) {
-    return { kind: 'unavailable', result: body.data };
-  }
-  if (response.status === 401) return { kind: 'unauthorized' };
-  if (response.status === 403) return { kind: 'forbidden' };
-  return {
-    kind: 'error',
-    status: response.status,
-    message: body?.message ?? `Grid capacity request failed (HTTP ${response.status}).`,
-  };
+  return fetchParcelWithGuestPreview<GridCapacityResult, GridCapacityTeaserSummary>({
+    url,
+    summaryUrl,
+    deps,
+    defaultTimeoutMs: DEFAULT_TIMEOUT_MS,
+    timeoutMessage: 'Grid capacity request timed out. Please try again.',
+    failurePrefix: 'Grid capacity request failed',
+  });
 }
 
 export function buildPublicGridCapacityUrl(identity: ParcelGridIdentity): string | null {
@@ -235,46 +144,33 @@ export async function fetchPublicGridCapacity(
     return { kind: 'error', status: null, message: 'Parcel coordinates are unavailable.' };
   }
 
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const headers: Record<string, string> = { Accept: 'application/json' };
+  const fetched = await fetchBoundedJson<{ data?: PublicGridCapacityPreview; message?: string }>({
+    url,
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: deps.signal,
+  });
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const onExternalAbort = () => controller.abort();
-  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  let response: Response;
-  try {
-    response = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
-  } catch {
-    if (controller.signal.aborted && !deps.signal?.aborted) {
-      return { kind: 'error', status: 504, message: 'Grid capacity request timed out. Please try again.' };
-    }
-    return { kind: 'offline' };
-  } finally {
-    clearTimeout(timer);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
+  if (!fetched.ok) {
+    return mapStandardFetchFailure(fetched, 'Grid capacity request timed out. Please try again.');
   }
 
-  let body: { data?: PublicGridCapacityPreview; message?: string } | null = null;
-  try {
-    body = (await response.json()) as { data?: PublicGridCapacityPreview; message?: string };
-  } catch {
-    body = null;
-  }
-
-  if (response.status === 200 && body?.data) {
-    return { kind: 'ok', preview: body.data };
+  if (fetched.status === 200 && fetched.body?.data) {
+    return { kind: 'ok', preview: fetched.body.data };
   }
   if (
-    (response.status === 502 || response.status === 504) &&
-    body?.data?.energizabilityTier === 'UPSTREAM_UNAVAILABLE'
+    (fetched.status === 502 || fetched.status === 504) &&
+    fetched.body?.data?.energizabilityTier === 'UPSTREAM_UNAVAILABLE'
   ) {
-    return { kind: 'unavailable', preview: body.data };
+    return { kind: 'unavailable', preview: fetched.body.data };
   }
   return {
     kind: 'error',
-    status: response.status,
-    message: body?.message ?? `Grid capacity preview request failed (HTTP ${response.status}).`,
+    status: fetched.status,
+    message:
+      fetched.body?.message ??
+      `Grid capacity preview request failed (HTTP ${fetched.status}).`,
   };
 }

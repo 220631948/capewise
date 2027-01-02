@@ -41,6 +41,11 @@ import {
   extractValidLngLat,
 } from '@/utils/coordinateGuards';
 import { resolveApiUrl } from '@/utils/apiConfig';
+import {
+  fetchBoundedJson,
+  getDefaultFirebaseIdToken,
+  mapParcelHttpOutcome,
+} from '@/services/parcelClientAdapter';
 
 export type EnergyWheelingFetchOutcome =
   | { kind: 'ok'; result: EnergyWheelingScreeningResult }
@@ -84,15 +89,6 @@ export interface WheelingDossierExportResponse {
 
 const DEFAULT_TIMEOUT_MS = 18_000;
 
-async function defaultGetToken(): Promise<string | null> {
-  try {
-    const { auth } = await import('@/lib/firebase');
-    return (await auth.currentUser?.getIdToken()) ?? null;
-  } catch {
-    return null;
-  }
-}
-
 export async function fetchEnergyWheelingScreening(
   params: {
     coordinates: [number, number] | null;
@@ -128,53 +124,22 @@ export async function fetchEnergyWheelingScreening(
   }
 
   const url = resolveApiUrl(`/api/infrastructure/energy-wheeling?${query.toString()}`);
-  const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
+  const getToken = deps.getToken ?? getDefaultFirebaseIdToken;
   const token = await getToken();
   const headers: Record<string, string> = { Accept: 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? DEFAULT_TIMEOUT_MS);
-  const onExternalAbort = () => controller.abort();
-  deps.signal?.addEventListener('abort', onExternalAbort, { once: true });
+  const fetched = await fetchBoundedJson<Record<string, unknown>>({
+    url,
+    method: 'GET',
+    headers,
+    fetchImpl: deps.fetchImpl,
+    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    signal: deps.signal,
+  });
 
-  try {
-    const res = await fetchImpl(url, { method: 'GET', headers, signal: controller.signal });
-    const status = res.status;
-
-    let payload: Record<string, unknown> | null = null;
-    try {
-      payload = (await res.json()) as Record<string, unknown>;
-    } catch {
-      payload = null;
-    }
-
-    if (status === 401) return { kind: 'unauthorized' };
-    if (status === 403) return { kind: 'forbidden' };
-    if (status === 502 || status === 504) {
-      return {
-        kind: 'unavailable',
-        result: (payload?.data as EnergyWheelingScreeningResult) ?? null,
-        message:
-          typeof payload?.message === 'string'
-            ? payload.message
-            : 'Municipal electricity supply-authority register is currently unavailable.',
-      };
-    }
-    if (status >= 200 && status < 300 && payload?.data) {
-      return { kind: 'ok', result: payload.data as EnergyWheelingScreeningResult };
-    }
-    return {
-      kind: 'error',
-      status,
-      message:
-        typeof payload?.message === 'string'
-          ? payload.message
-          : 'Energy wheeling screening could not be completed.',
-    };
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
+  if (!fetched.ok) {
+    if (fetched.error instanceof Error && fetched.error.name === 'AbortError') {
       return {
         kind: 'error',
         status: null,
@@ -186,10 +151,34 @@ export async function fetchEnergyWheelingScreening(
       status: null,
       message: 'Network error while checking municipal energy wheeling eligibility.',
     };
-  } finally {
-    clearTimeout(timer);
-    deps.signal?.removeEventListener('abort', onExternalAbort);
   }
+
+  return mapParcelHttpOutcome<EnergyWheelingFetchOutcome, Record<string, unknown>>(
+    fetched.status,
+    fetched.body,
+    {
+      accept2xx: true,
+      onOk: (payload) =>
+        payload?.data
+          ? { kind: 'ok', result: payload.data as EnergyWheelingScreeningResult }
+          : null,
+      mapUnavailable: (status, payload) =>
+        status === 502 || status === 504
+          ? {
+              kind: 'unavailable',
+              result: (payload?.data as EnergyWheelingScreeningResult) ?? null,
+              message:
+                typeof payload?.message === 'string'
+                  ? payload.message
+                  : 'Municipal electricity supply-authority register is currently unavailable.',
+            }
+          : null,
+      formatErrorMessage: (_status, payload) =>
+        typeof payload?.message === 'string'
+          ? payload.message
+          : 'Energy wheeling screening could not be completed.',
+    },
+  );
 }
 
 export async function exportWheelingQualificationDossier(
@@ -202,7 +191,7 @@ export async function exportWheelingQualificationDossier(
   }
 
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const getToken = deps.getToken ?? defaultGetToken;
+  const getToken = deps.getToken ?? getDefaultFirebaseIdToken;
   const token = await getToken();
   const headers: Record<string, string> = {
     Accept: 'application/json',
