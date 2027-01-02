@@ -6,7 +6,7 @@
  *   the hostname-only HTTPS egress fetch guard in createDefaultRegistry.
  *
  * RESPONSIBILITIES:
- *   - Reject all 19 requiresAuth: true tools when ctx.userId is empty,
+ *   - Reject all 25 requiresAuth: true tools when ctx.userId is empty,
  *     whitespace, or 'anonymous' without invoking tool.handler.
  *   - Allow all 5 requiresAuth: false tools (coct_municipal_rates,
  *     tax_udz_simulator, flood_risk, env_airquality, env_solar) to run without
@@ -27,6 +27,9 @@
  *   - 2026-12-28: Created to cover requiresAuth and tool.egress enforcement.
  *   - 2026-12-29: Updated requiresAuth tool count from 15 to 18 after adding
  *     valuation_estimate, site_assembly_evaluate, and parcel_mcda_compare.
+ *   - 2026-12-30: Updated requiresAuth tool count to 25 (30 total tools) after
+ *     adding coct_development_charges, permitwise_prescreen, and
+ *     parcel_potential_score alongside spatial_corridor_buffer.
  *   - 2026-12-30: Retired direct unit tests for the removed legacy egress
  *     wrapper; createToolEgressFetch is covered in
  *     src/agent-core/__tests__/authAndEgressGuard.test.ts.
@@ -72,7 +75,7 @@ function makeDeps(fetchImpl?: typeof fetch): AgentEngineDeps {
 }
 
 describe('AgentEngine.run requiresAuth guard', () => {
-  it('registry keeps 22 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
+  it('registry keeps 26 requiresAuth: true tools and 5 requiresAuth: false tools', () => {
     const registry = createDefaultRegistry(makeDeps());
     const authRequired = registry.filter((t) => t.requiresAuth);
     const publicTools = registry
@@ -80,7 +83,7 @@ describe('AgentEngine.run requiresAuth guard', () => {
       .map((t) => t.name)
       .sort();
 
-    assert.strictEqual(authRequired.length, 22);
+    assert.strictEqual(authRequired.length, 26);
     assert.deepStrictEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -133,10 +136,10 @@ describe('AgentEngine.run requiresAuth guard', () => {
     }
   });
 
-  it('blocks all 22 requiresAuth: true tools when called with anonymous userId', async () => {
+  it('blocks all 26 requiresAuth: true tools when called with anonymous userId', async () => {
     const defaultRegistry = createDefaultRegistry(makeDeps());
     const authRequiredTools = defaultRegistry.filter((t) => t.requiresAuth);
-    assert.strictEqual(authRequiredTools.length, 22);
+    assert.strictEqual(authRequiredTools.length, 26);
 
     // Every auth-required tool, when wired under a deterministic planner step
     // name ('cct_zoning'), must be blocked before its handler runs.

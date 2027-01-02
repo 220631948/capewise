@@ -14,8 +14,8 @@
  *   - Provide fail-closed seasonal hospitality yield underwriting (Cape Town
  *     Peak / Shoulder / Off-Peak) via calculateStrSeasonalYield() without
  *     fabricating ADR or occupancy benchmarks.
- *   - Display statutory Planning Profession Act 36 of 2002 Section 41
- *     safe-harbor notice and High Court SAPOA disclosures.
+ *   - Display canonical Planning Profession Act 36 of 2002 Section 16 / CPA 68 of 2008 Section 41
+ *     advisory notice and High Court SAPOA disclosures.
  *
  * ARCHITECTURE ROLE:
  *   Secondary parcel-detail tab panel loaded on demand via React.lazy() in
@@ -71,12 +71,14 @@ import {
   CAPE_TOWN_SEASONAL_NIGHTS,
 } from '@/services/strYieldService';
 import { formatZar } from '@/utils/formatters';
+import { LiquorComplianceCard } from './LiquorComplianceCard';
 
 export interface StrHospitalityWorkbenchTabProps {
   zoningCode?: string | null;
   officialRollValue?: number | null;
   erfNumber?: string | null;
   suburb?: string | null;
+  coordinates?: [number, number] | null;
 }
 
 const WHOLE_ZAR_OPTIONS = { spaceAfterSymbol: true } as const;
@@ -138,6 +140,7 @@ export const StrHospitalityWorkbenchTab: React.FC<StrHospitalityWorkbenchTabProp
   officialRollValue,
   erfNumber,
   suburb,
+  coordinates = null,
 }) => {
   // 1. Compliance & DMS Item 137 Parking controls
   const [guestBedrooms, setGuestBedrooms] = useState<number>(3);
@@ -414,6 +417,14 @@ export const StrHospitalityWorkbenchTab: React.FC<StrHospitalityWorkbenchTabProp
           </div>
         )}
       </section>
+
+      {/* Section 1b: Collapsible Liquor Licensing, Trading Hours & 500m Proximity */}
+      <LiquorComplianceCard
+        liquorScreening={compliance.liquorScreening}
+        coordinates={coordinates}
+        erfNumber={erfNumber}
+        suburb={suburb}
+      />
 
       {/* Section 2: Commercial Rates Reclassification Delta */}
       <section

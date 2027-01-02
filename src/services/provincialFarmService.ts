@@ -98,13 +98,59 @@ export interface ProvincialFarmRecord {
 }
 
 let cachedSeedCollection: FeatureCollection<Geometry, ProvincialFarmFeatureProperties> | null = null;
+let pendingSeedLoad: Promise<FeatureCollection<Geometry, ProvincialFarmFeatureProperties>> | null = null;
 
-async function loadSeedCollection(): Promise<FeatureCollection<Geometry, ProvincialFarmFeatureProperties>> {
-  if (cachedSeedCollection) return cachedSeedCollection;
+type SeedCollectionLoader = () => Promise<FeatureCollection<Geometry, ProvincialFarmFeatureProperties>>;
+
+const defaultSeedCollectionLoader: SeedCollectionLoader = async () => {
   const mod = await import('@/data/wcg_provincial_cadastre_seed.json');
   const data = (mod.default ?? mod) as unknown as FeatureCollection<Geometry, ProvincialFarmFeatureProperties>;
-  cachedSeedCollection = data;
+  if (!data || !Array.isArray(data.features)) {
+    throw new Error('Western Cape provincial cadastre seed data is invalid.');
+  }
   return data;
+};
+
+let activeSeedCollectionLoader: SeedCollectionLoader = defaultSeedCollectionLoader;
+
+/**
+ * Resets cached provincial farm cadastre seed state (primarily for tests).
+ */
+export function resetProvincialFarmSeedCacheForTest(): void {
+  cachedSeedCollection = null;
+  pendingSeedLoad = null;
+}
+
+/**
+ * Overrides the dynamic seed collection loader (primarily for unit tests).
+ * Pass null to restore the default dynamic JSON chunk loader.
+ */
+export function setProvincialFarmSeedLoaderForTest(loader: SeedCollectionLoader | null): void {
+  activeSeedCollectionLoader = loader ?? defaultSeedCollectionLoader;
+  resetProvincialFarmSeedCacheForTest();
+}
+
+export async function loadSeedCollection(): Promise<FeatureCollection<Geometry, ProvincialFarmFeatureProperties>> {
+  if (cachedSeedCollection) return cachedSeedCollection;
+  if (pendingSeedLoad) return pendingSeedLoad;
+
+  const loadPromise = activeSeedCollectionLoader()
+    .then((data) => {
+      if (!data || !Array.isArray(data.features)) {
+        throw new Error('Western Cape provincial cadastre seed data is invalid.');
+      }
+      cachedSeedCollection = data;
+      pendingSeedLoad = null;
+      return data;
+    })
+    .catch((err) => {
+      cachedSeedCollection = null;
+      pendingSeedLoad = null;
+      throw err;
+    });
+
+  pendingSeedLoad = loadPromise;
+  return loadPromise;
 }
 
 function asNonEmptyString(value: unknown): string | null {

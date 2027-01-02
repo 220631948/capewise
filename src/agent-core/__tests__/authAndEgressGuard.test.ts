@@ -70,12 +70,12 @@ function makeBaseDeps(overrides: Partial<AgentEngineDeps> = {}): AgentEngineDeps
 }
 
 describe('AgentEngine runtime requiresAuth enforcement', () => {
-  it('inventory matches expected 22 requiresAuth:true and 5 requiresAuth:false tools', () => {
+  it('inventory matches expected 26 requiresAuth:true and 5 requiresAuth:false tools', () => {
     const registry = createDefaultRegistry(makeBaseDeps());
     const authRequired = registry.filter((t) => t.requiresAuth).map((t) => t.name);
     const publicTools = registry.filter((t) => !t.requiresAuth).map((t) => t.name).sort();
 
-    assert.equal(authRequired.length, 22);
+    assert.equal(authRequired.length, 26);
     assert.deepEqual(publicTools, [
       'coct_municipal_rates',
       'env_airquality',
@@ -91,7 +91,7 @@ describe('AgentEngine runtime requiresAuth enforcement', () => {
       .filter((t) => t.requiresAuth)
       .map((t) => t.name);
 
-    assert.equal(authGatedToolNames.length, 22);
+    assert.equal(authGatedToolNames.length, 26);
 
     const badContexts: Array<{ label: string; ctx: AgentToolContext }> = [
       {
@@ -441,5 +441,72 @@ describe('Per-tool SSRF-safe egress fetch guard', () => {
     const jsonItem = result.content.find((c) => c.type === 'json');
     assert.ok(jsonItem && jsonItem.type === 'json');
     assert.equal((jsonItem.data as { provider?: string }).provider, 'fixture');
+  });
+
+  it('runs osm_geocoder via injected deps.geocoder with egress: [] even when resolveHost returns private IPs', async () => {
+    let baseCalled = false;
+    const registry = createDefaultRegistry(
+      makeBaseDeps({
+        fetch: (async () => {
+          baseCalled = true;
+          return new Response('{}', { status: 200 });
+        }) as unknown as typeof fetch,
+        resolveHost: async () => [{ address: '10.0.0.15', family: 4 }],
+        geocoder: {
+          forward: async () => ({
+            source: 'nominatim',
+            providerBaseUrl: 'http://nominatim-geocoder:8080',
+            results: [
+              {
+                address: 'Sea Point, Cape Town, South Africa',
+                lat: -33.9168,
+                lng: 18.3879,
+                source: 'nominatim',
+                confidence: 0.88,
+                osm: {
+                  osmType: 'node',
+                  osmId: 777,
+                  category: 'place',
+                  type: 'suburb',
+                  importance: 0.88,
+                },
+              },
+            ],
+          }),
+          reverse: async () => ({
+            source: 'nominatim',
+            providerBaseUrl: 'https://nominatim.internal.capewise.co.za',
+            results: [
+              {
+                address: 'Sea Point, Cape Town, South Africa',
+                lat: -33.9168,
+                lng: 18.3879,
+                source: 'nominatim',
+                confidence: 0.88,
+                osm: {
+                  osmType: 'node',
+                  osmId: 777,
+                  category: 'place',
+                  type: 'suburb',
+                  importance: 0.88,
+                },
+              },
+            ],
+          }),
+        },
+      })
+    );
+
+    const geocoderTool = findTool(registry, 'osm_geocoder');
+    assert.deepEqual(geocoderTool.egress, []);
+
+    const result = await geocoderTool.handler(
+      { query: 'Sea Point, Cape Town' },
+      { userId: 'u1', tenantId: 't1', sessionId: 's1', traceId: 'tr-geo', budgetRemainingCent: 100 }
+    );
+    assert.equal(baseCalled, false, 'osm_geocoder must not call guarded baseFetch directly');
+    assert.equal(result.evidence.length, 1);
+    assert.equal(result.evidence[0].sourceUrl, 'http://nominatim-geocoder:8080/');
+    assert.match(result.evidence[0].assertions[1], /OpenStreetMap contributors \(ODbL\)/);
   });
 });

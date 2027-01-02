@@ -5,38 +5,56 @@
  *   Quiet, semantic-token Architect CAD / DXF export card mounted in the
  *   Planning drawer. Renders a live inline SVG 2D setback schematic preview,
  *   coordinate-system selector (Local Metric / Lo19 EPSG:2048 / UTM 34S),
- *   public 2D DXF preview download, and authenticated 3D Massing DXF download.
+ *   separate 2D DXF download from cached preview, and authenticated 3D Massing DXF download.
  *
  * RESPONSIBILITIES:
  *   - Extract a valid EPSG:4326 polygon ring from ErfRecord.
- *   - Fetch POST /api/cad/dxf/preview and trigger Blob downloads cleanly.
- *   - Gate 3D massing DXF download behind authenticated session token.
- *   - Display explicit PPA §41 non-Professional Land Surveyor disclaimer.
+ *   - Fetch POST /api/cad/dxf/preview to render schematic preview without unsolicited downloads.
+ *   - Download cached 2D DXF or authenticated 3D Massing DXF with coordinate projection slug in filename.
+ *   - Reset stale preview state and abort/ignore late responses on projection, geometry, or height changes.
+ *   - Gate 3D massing DXF download behind paid subscription or parcel-bound Site Pack token.
+ *   - Handle HTTP 401 (auth_required) and HTTP 402 (TIER_UPGRADE_REQUIRED, QUOTA_EXHAUSTED,
+ *     SUBSCRIPTION_REQUIRED) with actionable sign-in, Pro/Team upgrade, and R199/R450 Site Pack
+ *     checkout actions via lazy-loaded CommercialSnapshotCheckoutModal.
+ *   - Automatically trigger the 4-layer 3D DXF download after Site Pack checkout completes.
+ *   - Validate DMS 2015 zoning via resolveExactDmsZoningParams (no silent SR1 fallback).
+ *   - Display canonical non-Professional Land Surveyor statutory disclaimer.
  *   - Strictly use semantic design tokens (zero legacy surface-* classes).
  *
  * ARCHITECTURE ROLE:
  *   Presentational + fetch card consumed by Planning3DMassingView.tsx.
  *
  * DEPENDENCIES:
- *   - react, lucide-react
+ *   - react, react-router, lucide-react
  *   - @/types/spatial (ErfRecord)
+ *   - @/services/ZoningEnvelopeMassingService (DMS_ZONING_DATABASE, resolveExactDmsZoningParams)
+ *   - @/services/dossierStatutoryConstants (CAD_DXF_STATUTORY_DISCLAIMER)
+ *   - @/components/auth/ProgressiveAuthGateCard
  *   - @/components/ui/Button
+ *   - @/components/commercial/CommercialSnapshotCheckoutModal (lazy)
+ *   - @/components/commercial/DossierTierComparisonTable (DOSSIER_TIERS, DossierProfile)
  *   - @/utils/apiConfig (getApiBaseUrl)
  *   - @/lib/utils (cn)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Replaced silent SR1 zoning fallback with fail-closed validation
+ *     state and imported canonical CAD_DXF_STATUTORY_DISCLAIMER.
+ *   - 2026-12-30: Replaced static auth_required warning with actionable Sign In, Pro/Team upgrade,
+ *     and R199/R450 Site Pack checkout CTAs with automatic 3D DXF download on completion.
  *   - 2026-12-30: Created for Beyond Limits v4 Pillar 2A.
- *   - 2026-12-31: Split pure 2D preview from 2D DXF download, reset stale
- *     previews on mode/parcel change, added Lo19 axis orientation selector, and
- *     removed silent SR1 zoning fallback.
+ *   - 2026-12-31: Split pure 2D preview from 2D DXF download, add projection slug to
+ *     filenames, reset stale preview state with request abort/guard on mode/Lo19/geometry/
+ *     height/zoning changes, add Lo19 axis orientation selector, and enforce strict DMS zoning.
  *   - 2026-12-31: Fixed stale `zoningCode` reference in progressive auth gate
  *     teaser metrics to use `resolvedZoningCode`.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Download, Eye, Lock, Compass, AlertTriangle } from 'lucide-react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
+import { Download, Eye, Lock, Compass, AlertTriangle, Sparkles, LogIn, ShoppingBag, Loader2 } from 'lucide-react';
 import type { ErfRecord } from '@/types/spatial';
+import { CAD_DXF_STATUTORY_DISCLAIMER } from '@/services/dossierStatutoryConstants';
 import {
   ProgressiveAuthGateCard,
   type ProgressiveAuthGateMetric,
@@ -46,12 +64,36 @@ import { cn } from '@/lib/utils';
 import { getApiBaseUrl } from '@/utils/apiConfig';
 import { auth } from '@/lib/firebase';
 import {
+  DOSSIER_TIERS,
+  type DossierProfile,
+} from '@/components/commercial/DossierTierComparisonTable';
+import {
   DMS_ZONING_DATABASE,
   resolveExactDmsZoningParams,
 } from '@/services/ZoningEnvelopeMassingService';
 
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
+
 type CoordinateMode = 'local_metric' | 'georeferenced_lo19' | 'utm_34s';
 type Lo19AxisOrientation = 'south_oriented' | 'cad_right_handed';
+
+type MassingGateReason =
+  | 'AUTH_REQUIRED'
+  | 'TIER_UPGRADE_REQUIRED'
+  | 'QUOTA_EXHAUSTED'
+  | 'SUBSCRIPTION_REQUIRED'
+  | 'SUBSCRIPTION_INACTIVE';
+
+interface MassingGateState {
+  reason: MassingGateReason;
+  message: string;
+  exportsUsed?: number;
+  exportQuota?: number;
+}
 
 interface PreviewPayload {
   dxf: string;
@@ -81,6 +123,8 @@ export interface CadDxfExportCardProps {
   onSignUp?: () => void;
   onExportDossier?: () => void;
   className?: string;
+  getCurrentUser?: () => { getIdToken: () => Promise<string> } | null;
+  fetchImpl?: typeof fetch;
 }
 
 function extractParcelRing(feature: ErfRecord): {
@@ -126,6 +170,16 @@ function extractParcelRing(feature: ErfRecord): {
   };
 }
 
+function extractSg26Code(feature: ErfRecord): string | null {
+  const props = feature.properties as Record<string, unknown> | undefined;
+  const raw =
+    (feature as ErfRecord & { sg26Code?: string }).sg26Code ??
+    props?.SG26_CODE ??
+    props?.sg26Code ??
+    props?.sg26;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : null;
+}
+
 function triggerDxfDownload(content: string, filename: string): void {
   const blob = new Blob([content], { type: 'application/dxf;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -138,10 +192,10 @@ function triggerDxfDownload(content: string, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string }> = [
-  { id: 'local_metric', label: 'Local (m)' },
-  { id: 'georeferenced_lo19', label: 'Lo19' },
-  { id: 'utm_34s', label: 'UTM 34S' },
+const MODE_LABELS: ReadonlyArray<{ id: CoordinateMode; label: string; slug: string }> = [
+  { id: 'local_metric', label: 'Local (m)', slug: 'local-metric' },
+  { id: 'georeferenced_lo19', label: 'Lo19', slug: 'lo19' },
+  { id: 'utm_34s', label: 'UTM 34S', slug: 'utm-34s' },
 ];
 
 const LO19_ORIENTATION_LABELS: ReadonlyArray<{ id: Lo19AxisOrientation; label: string }> = [
@@ -156,15 +210,26 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
   onSignUp,
   onExportDossier,
   className,
+  getCurrentUser,
+  fetchImpl,
 }) => {
   const [mode, setMode] = useState<CoordinateMode>('local_metric');
   const [lo19AxisOrientation, setLo19AxisOrientation] =
     useState<Lo19AxisOrientation>('south_oriented');
   const [preview, setPreview] = useState<PreviewPayload | null>(null);
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'auth_required' | 'forbidden'>('idle');
+  const [status, setStatus] = useState<
+    'idle' | 'loading' | 'error' | 'auth_required' | 'upgrade_required' | 'forbidden'
+  >('idle');
+  const [activeAction, setActiveAction] = useState<'preview2d' | 'download2d' | '3d' | null>(null);
+  const [gateState, setGateState] = useState<MassingGateState | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const previewRequestIdRef = useRef<number>(0);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutProfile, setCheckoutProfile] = useState<DossierProfile>('TIER_1_FACTUAL');
 
   const { ring, hasExtraRingsOrParts } = useMemo(() => extractParcelRing(feature), [feature]);
+  const ringKey = useMemo(() => (ring ? JSON.stringify(ring) : ''), [ring]);
   const rawZoning = typeof feature.zoning === 'string' ? feature.zoning.trim() : '';
   const resolvedZoningCode = useMemo(() => {
     if (!rawZoning) return null;
@@ -172,116 +237,263 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
     if (!matched || !DMS_ZONING_DATABASE[matched.code]) return null;
     return matched.code;
   }, [rawZoning]);
+  const sg26Code = useMemo(() => extractSg26Code(feature), [feature]);
   const erfSlug = (feature.erfNumber || feature.id || 'parcel').replace(/[^a-zA-Z0-9_-]+/g, '-');
+  const activeMode = useMemo(
+    () => MODE_LABELS.find((item) => item.id === mode) ?? MODE_LABELS[0],
+    [mode],
+  );
 
-  const featureKey = `${feature.id ?? ''}|${feature.erfNumber ?? ''}|${rawZoning}|${ring?.length ?? 0}`;
-
+  // Reset stale preview state and cancel in-flight preview requests when projection, geometry, height, zoning, or parcel identity changes
   useEffect(() => {
+    previewRequestIdRef.current += 1;
+    previewAbortRef.current?.abort();
+    previewAbortRef.current = null;
     setPreview(null);
-    setErrorMsg(null);
+    setGateState(null);
     setStatus('idle');
-  }, [mode, lo19AxisOrientation, featureKey, proposedHeightM]);
+    setErrorMsg(null);
+    setActiveAction(null);
+  }, [mode, lo19AxisOrientation, ringKey, proposedHeightM, resolvedZoningCode, rawZoning, feature.id, feature.erfNumber]);
+
+  // Abort any in-flight preview request on unmount
+  useEffect(() => {
+    return () => {
+      previewRequestIdRef.current += 1;
+      previewAbortRef.current?.abort();
+      previewAbortRef.current = null;
+    };
+  }, []);
 
   const requestBody = useMemo(
     () => ({
       ring,
       zoningCode: resolvedZoningCode,
       erfNumber: feature.erfNumber ?? null,
-      sg26Code: (feature.properties as Record<string, unknown> | undefined)?.SG26_CODE as string ?? null,
+      sg26Code,
       suburb: feature.suburb ?? null,
       coordinateMode: mode,
       lo19AxisOrientation,
       proposedHeightM: proposedHeightM ?? null,
     }),
-    [feature, lo19AxisOrientation, mode, proposedHeightM, resolvedZoningCode, ring],
+    [feature.erfNumber, feature.suburb, lo19AxisOrientation, mode, proposedHeightM, resolvedZoningCode, ring, sg26Code],
   );
 
-  const fetchPreview2D = useCallback(async (): Promise<PreviewPayload | null> => {
+  const fetchPreview2D = useCallback(async (action: 'preview2d' | 'download2d' = 'preview2d'): Promise<PreviewPayload | null> => {
     if (!ring || !resolvedZoningCode) return null;
+    previewAbortRef.current?.abort();
+    const controller = new AbortController();
+    previewAbortRef.current = controller;
+    const requestId = ++previewRequestIdRef.current;
     setStatus('loading');
+    setActiveAction(action);
     setErrorMsg(null);
+    setGateState(null);
     try {
       const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/preview`, {
+      const doFetch = fetchImpl ?? fetch;
+      const res = await doFetch(`${base}/api/cad/dxf/preview`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        signal: controller.signal,
       });
       const json = (await res.json()) as { data?: PreviewPayload; message?: string };
+      if (requestId !== previewRequestIdRef.current || controller.signal.aborted) {
+        return null;
+      }
       if (!res.ok || !json.data) {
         setStatus('error');
+        setActiveAction(null);
         setErrorMsg(json.message ?? 'DXF preview could not be generated.');
         return null;
       }
       setPreview(json.data);
       setStatus('idle');
+      setActiveAction(null);
       return json.data;
-    } catch {
+    } catch (err) {
+      if (
+        requestId !== previewRequestIdRef.current ||
+        controller.signal.aborted ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        return null;
+      }
       setStatus('error');
+      setActiveAction(null);
       setErrorMsg('Network error while generating 2D DXF preview.');
       return null;
     }
-  }, [requestBody, resolvedZoningCode, ring]);
+  }, [fetchImpl, requestBody, resolvedZoningCode, ring]);
 
   const handlePreview2D = useCallback(async () => {
-    await fetchPreview2D();
+    await fetchPreview2D('preview2d');
   }, [fetchPreview2D]);
 
   const handleDownload2D = useCallback(async () => {
     if (!ring || !resolvedZoningCode) return;
     if (preview) {
-      triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
+      triggerDxfDownload(preview.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
       return;
     }
-    const data = await fetchPreview2D();
+    const data = await fetchPreview2D('download2d');
     if (data) {
-      triggerDxfDownload(data.dxf, `capewise-erf-${erfSlug}-2d-preview.dxf`);
+      triggerDxfDownload(data.dxf, `capewise-erf-${erfSlug}-${activeMode.slug}-2d-preview.dxf`);
     }
-  }, [erfSlug, fetchPreview2D, preview, resolvedZoningCode, ring]);
+  }, [activeMode.slug, erfSlug, fetchPreview2D, preview, resolvedZoningCode, ring]);
 
-  const handleExport3D = useCallback(async () => {
-    if (!ring || !resolvedZoningCode) return;
-    setErrorMsg(null);
-    const currentUser = auth?.currentUser;
-    if (!currentUser) {
-      setStatus('auth_required');
-      return;
-    }
-    setStatus('loading');
-    try {
-      const token = await currentUser.getIdToken();
-      const base = getApiBaseUrl();
-      const res = await fetch(`${base}/api/cad/dxf/massing`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(requestBody),
-      });
-      if (res.status === 401) {
+  const executeExport3D = useCallback(
+    async (sitePackOverride?: { entitlementToken: string; buyerEmail?: string }) => {
+      if (!ring || !resolvedZoningCode) return;
+      setErrorMsg(null);
+      setGateState(null);
+
+      const currentUser = getCurrentUser ? getCurrentUser() : auth?.currentUser;
+      if (!currentUser && !sitePackOverride?.entitlementToken) {
         setStatus('auth_required');
+        setGateState({
+          reason: 'AUTH_REQUIRED',
+          message:
+            'Sign in with a Pro or Team plan, or unlock this parcel with a one-off Site Pack to download the 4-layer 3D Massing DXF.',
+        });
         return;
       }
-      if (res.status === 403) {
-        setStatus('forbidden');
-        return;
-      }
-      if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { message?: string };
-        setStatus('error');
-        setErrorMsg(json.message ?? '3D massing DXF export failed.');
-        return;
-      }
-      const dxfText = await res.text();
-      setStatus('idle');
-      triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-3d-massing.dxf`);
-    } catch {
-      setStatus('error');
-      setErrorMsg('Network error while exporting 3D massing DXF.');
-    }
-  }, [erfSlug, requestBody, resolvedZoningCode, ring]);
 
+      setStatus('loading');
+      setActiveAction('3d');
+      try {
+        const headers: Record<string, string> = {
+          'Content-Type': 'application/json',
+        };
+        if (currentUser) {
+          const idToken = await currentUser.getIdToken();
+          headers.Authorization = `Bearer ${idToken}`;
+        }
+        if (sitePackOverride?.entitlementToken) {
+          headers['X-Entitlement-Token'] = sitePackOverride.entitlementToken;
+        }
+        if (sitePackOverride?.buyerEmail) {
+          headers['X-Buyer-Email'] = sitePackOverride.buyerEmail;
+        }
+
+        const base = getApiBaseUrl();
+        const doFetch = fetchImpl ?? fetch;
+        const res = await doFetch(`${base}/api/cad/dxf/massing`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            ...requestBody,
+            ...(sitePackOverride?.buyerEmail ? { buyerEmail: sitePackOverride.buyerEmail } : {}),
+          }),
+        });
+
+        if (res.status === 401) {
+          const json = (await res.json().catch(() => ({}))) as { code?: string; error?: string; message?: string };
+          setStatus('auth_required');
+          setGateState({
+            reason: 'AUTH_REQUIRED',
+            message:
+              json.error ||
+              json.message ||
+              'Sign in with a Pro or Team plan, or unlock this parcel with a one-off Site Pack.',
+          });
+          return;
+        }
+
+        if (res.status === 402) {
+          const json = (await res.json().catch(() => ({}))) as {
+            code?: string;
+            error?: string;
+            message?: string;
+            exportsUsed?: number;
+            exportQuota?: number;
+          };
+          const code = json.code;
+          const reason: MassingGateReason =
+            code === 'QUOTA_EXHAUSTED'
+              ? 'QUOTA_EXHAUSTED'
+              : code === 'SUBSCRIPTION_REQUIRED'
+                ? 'SUBSCRIPTION_REQUIRED'
+                : code === 'SUBSCRIPTION_INACTIVE'
+                  ? 'SUBSCRIPTION_INACTIVE'
+                  : 'TIER_UPGRADE_REQUIRED';
+          const defaultMessage =
+            reason === 'QUOTA_EXHAUSTED'
+              ? `Monthly export quota (${json.exportQuota ?? 0}) reached. Upgrade your plan or unlock this single parcel with a Site Pack.`
+              : reason === 'SUBSCRIPTION_REQUIRED' || reason === 'SUBSCRIPTION_INACTIVE'
+                ? 'An active Pro or Team plan is required for 4-layer 3D Massing DXF exports, or unlock this parcel with a one-off Site Pack.'
+                : 'Your Pilot (Free) plan includes 2D setback previews. Upgrade to Pro or Team, or unlock this parcel with a one-off Site Pack.';
+          setStatus('upgrade_required');
+          setGateState({
+            reason,
+            message: json.error || json.message || defaultMessage,
+            exportsUsed: json.exportsUsed,
+            exportQuota: json.exportQuota,
+          });
+          return;
+        }
+
+        if (res.status === 403) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+          setStatus('forbidden');
+          setErrorMsg(
+            json.error ||
+              json.message ||
+              'Your account does not have permission to export the 3D Massing DXF.',
+          );
+          return;
+        }
+
+        if (!res.ok) {
+          const json = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
+          setStatus('error');
+          setErrorMsg(json.error || json.message || '3D massing DXF export failed.');
+          return;
+        }
+
+        const dxfText = await res.text();
+        setStatus('idle');
+        setGateState(null);
+        triggerDxfDownload(dxfText, `capewise-erf-${erfSlug}-${activeMode.slug}-3d-massing.dxf`);
+      } catch {
+        setStatus('error');
+        setErrorMsg('Network error while exporting 3D massing DXF.');
+      } finally {
+        setActiveAction(null);
+      }
+    },
+    [activeMode.slug, erfSlug, fetchImpl, getCurrentUser, requestBody, resolvedZoningCode, ring],
+  );
+
+  const handleExport3D = useCallback(() => {
+    void executeExport3D();
+  }, [executeExport3D]);
+
+  const openSitePackCheckout = useCallback((profile: DossierProfile) => {
+    setCheckoutProfile(profile);
+    setCheckoutOpen(true);
+  }, []);
+
+  const handleSitePackComplete = useCallback(
+    (result: {
+      sealId: string;
+      shortCode: string;
+      entitlementToken: string;
+      downloadUrl: string;
+      buyerEmail?: string;
+    }) => {
+      setCheckoutOpen(false);
+      void executeExport3D({
+        entitlementToken: result.entitlementToken,
+        buyerEmail: result.buyerEmail ?? auth?.currentUser?.email ?? undefined,
+      });
+    },
+    [executeExport3D],
+  );
+
+  const tier1Price = DOSSIER_TIERS.TIER_1_FACTUAL.priceZar;
+  const tier2Price = DOSSIER_TIERS.TIER_2_FEASIBILITY.priceZar;
   const actionsDisabled = !ring || !resolvedZoningCode || status === 'loading';
 
   return (
@@ -329,7 +541,7 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
               }}
               aria-pressed={active}
               className={cn(
-                'min-h-[32px] rounded-md text-[11px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer',
+                'min-h-[32px] rounded-md text-[11px] font-medium transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
                 active
                   ? 'bg-primary-fill text-fg-on-primary'
                   : 'text-fg-secondary hover:text-fg-primary',
@@ -390,7 +602,21 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
 
       {/* Inline 2D Setback Schematic Preview */}
       {preview ? (
-        <div className="rounded-lg border border-border-default bg-canvas p-2 space-y-2">
+        <div
+          data-testid="cad-dxf-preview-panel"
+          className="rounded-lg border border-border-default bg-canvas p-2.5 space-y-2"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-border-default pb-1.5">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-fg-secondary">
+              2D Setback Schematic
+            </span>
+            <span
+              data-testid="cad-dxf-preview-projection"
+              className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-muted text-fg-primary border border-border-control"
+            >
+              {activeMode.label}
+            </span>
+          </div>
           <svg
             viewBox={preview.previewSvgPaths.viewBox}
             className="w-full h-32 block"
@@ -451,11 +677,14 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         </div>
       )}
 
-      {status === 'auth_required' && (
+      {status === 'auth_required' && (onSignIn || onSignUp || onExportDossier) && (
         <ProgressiveAuthGateCard
           compact
           title="3D Massing DXF Export"
-          description="Sign in to download the full 4-layer 3D Massing DXF with parcel boundary, setbacks, and volumetric envelope."
+          description={
+            gateState?.message ??
+            'Sign in to download the full 4-layer 3D Massing DXF with parcel boundary, setbacks, and volumetric envelope.'
+          }
           teaserMetrics={
             [
               { label: 'Layers', value: '4 CAD layers', tone: 'info' },
@@ -472,10 +701,85 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
         />
       )}
 
+      {((status === 'auth_required' && !(onSignIn || onSignUp || onExportDossier)) ||
+        status === 'upgrade_required') &&
+        gateState && (
+          <div
+            role="region"
+            aria-label="Unlock 3D Massing DXF"
+            data-testid="cad-dxf-gate-panel"
+            className="rounded-lg border border-state-warning-border bg-state-warning-bg p-3 space-y-2.5 text-[11px]"
+          >
+            <div className="flex items-start gap-2 text-state-warning">
+              <Lock className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+              <p className="leading-relaxed">{gateState.message}</p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {status === 'auth_required' ? (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[36px] text-[11px] font-semibold"
+                >
+                  <Link to="/sign-in">
+                    <LogIn className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Sign In
+                  </Link>
+                </Button>
+              ) : (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="min-h-[36px] text-[11px] font-semibold"
+                >
+                  <Link to="/pricing">
+                    <Sparkles className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                    Upgrade to Pro / Team
+                  </Link>
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="default"
+                onClick={() => openSitePackCheckout('TIER_1_FACTUAL')}
+                className="min-h-[36px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
+              >
+                <ShoppingBag className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
+                Site Pack R{tier1Price}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => openSitePackCheckout('TIER_2_FEASIBILITY')}
+                className="min-h-[36px] text-[11px] font-semibold cursor-pointer"
+              >
+                Full Feasibility R{tier2Price}
+              </Button>
+              {status === 'auth_required' && (
+                <Button
+                  asChild
+                  size="sm"
+                  variant="ghost"
+                  className="min-h-[36px] text-[11px] font-semibold text-fg-primary"
+                >
+                  <Link to="/pricing">View Pro &amp; Team Plans</Link>
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
       {status === 'forbidden' && (
-        <div className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2">
+        <div
+          data-testid="cad-dxf-export-forbidden"
+          className="rounded-lg border border-border-default bg-muted p-2.5 text-[11px] text-fg-secondary flex items-center gap-2"
+        >
           <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>Your account does not have permission to export the 3D Massing DXF.</span>
+          <span>{errorMsg ?? 'Your account does not have permission to export the 3D Massing DXF.'}</span>
         </div>
       )}
 
@@ -496,40 +800,84 @@ export const CadDxfExportCard: React.FC<CadDxfExportCardProps> = ({
           variant="outline"
           size="sm"
           disabled={actionsDisabled}
+          aria-busy={activeAction === 'preview2d'}
           onClick={handlePreview2D}
-          className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
+          className="min-h-[40px] text-[11px] font-semibold cursor-pointer active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
         >
-          <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          Preview 2D
+          {activeAction === 'preview2d' ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Eye className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Preview 2D
+            </>
+          )}
         </Button>
         <Button
           type="button"
           variant="outline"
           size="sm"
           disabled={actionsDisabled}
+          aria-busy={activeAction === 'download2d'}
           onClick={handleDownload2D}
-          className="min-h-[40px] text-[11px] font-semibold cursor-pointer"
+          className="min-h-[40px] text-[11px] font-semibold cursor-pointer active:scale-[0.97] transition-[background-color,border-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
         >
-          <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          Download 2D DXF
+          {activeAction === 'download2d' ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Download className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              Download 2D DXF
+            </>
+          )}
         </Button>
         <Button
           type="button"
           variant="default"
           size="sm"
           disabled={actionsDisabled}
+          aria-busy={activeAction === '3d'}
           onClick={handleExport3D}
-          className="col-span-2 min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover"
+          className="col-span-2 min-h-[40px] text-[11px] font-semibold cursor-pointer bg-primary-fill text-fg-on-primary hover:bg-primary-fill-hover active:scale-[0.97] transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]"
         >
-          <Lock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
-          3D Massing DXF
+          {activeAction === '3d' ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" aria-hidden="true" />
+              Generating…
+            </>
+          ) : (
+            <>
+              <Lock className="h-3.5 w-3.5 mr-1.5" aria-hidden="true" />
+              3D Massing DXF
+            </>
+          )}
         </Button>
       </div>
 
       {/* Statutory Advisory Disclaimer */}
       <p className="text-[10px] leading-relaxed text-fg-secondary border-t border-border-default pt-2">
-        Advisory only (Planning Profession Act Section 41): derived from open cadastral boundaries and DMS 2015 schedule parameters. Not surveyed or certified by a Professional Land Surveyor.
+        {CAD_DXF_STATUTORY_DISCLAIMER}
       </p>
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            erfNumber={feature.erfNumber ?? ''}
+            suburb={feature.suburb ?? ''}
+            user={auth?.currentUser ? { email: auth.currentUser.email } : null}
+            initialProfile={checkoutProfile}
+            onComplete={handleSitePackComplete}
+          />
+        </Suspense>
+      )}
     </section>
   );
 };

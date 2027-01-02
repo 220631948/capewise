@@ -29,6 +29,8 @@
         "/rates",
         "/second-dwelling",
         "/str-screener",
+        "/hospitality-screener",
+        "/wayleave-screener",
         "/verify",
         "/verify/:sealId",
         "/app/*"
@@ -137,6 +139,20 @@
       {
         "path": "/str-screener",
         "element": "StrScreenerPage",
+        "layout": "AppLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/hospitality-screener",
+        "element": "HospitalityScreenerPage",
+        "layout": "AppLayout",
+        "protection": "public",
+        "lazy": true
+      },
+      {
+        "path": "/wayleave-screener",
+        "element": "WayleaveScreenerPage",
         "layout": "AppLayout",
         "protection": "public",
         "lazy": true
@@ -256,10 +272,10 @@
           },
           {
             "path": "/app/services/arrears",
-            "element": "ArrearsPrepaidPage",
-            "protection": "public",
-            "disposition": "nav",
-            "lazy": true
+            "element": "Navigate(/app/services/billing, replace)",
+            "protection": "redirect",
+            "disposition": "redirect",
+            "redirectTo": "/app/services/billing"
           },
           {
             "path": "/app/services/valuations",
@@ -294,6 +310,13 @@
       {
         "path": "/app/solar",
         "element": "SolarPage",
+        "protection": "RequireAuth",
+        "disposition": "nav",
+        "lazy": true
+      },
+      {
+        "path": "/app/energy-wheeling",
+        "element": "EnergyWheelingPage",
         "protection": "RequireAuth",
         "disposition": "nav",
         "lazy": true

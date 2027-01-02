@@ -57,10 +57,19 @@
  *   - 2026-12-29: Added municipal_rates_estimate intent with extractRatesInputs()
  *     and routed rates queries to coct_municipal_rates while keeping parcel
  *     metadata lookups on valuation_lookup (cct_valuations).
+ *   - 2026-12-30: Extended extractRatesCategory() to detect agricultural/farm/
+ *     smallholding and community/PBO keywords so non-spatial queries trigger
+ *     fail-closed CoCT rates gating.
  *   - 2026-12-30: Added deterministic underwriting intents (valuation_estimate,
  *     site_assembly, parcel_comparison), precedence checks, query extractors
  *     (target zoning, ZAR values, parcel area, MCDA weights), and multi-step
  *     $step chaining plans into underwriting tools.
+ *   - 2026-12-30: Added Tier-0 planning intents (development_charges_estimate,
+ *     permitwise_prescreen, parcel_potential_score) with query extractors and
+ *     deterministic routing to coct_development_charges, permitwise_prescreen,
+ *     and parcel_potential_score.
+ *   - 2026-12-31: Added corridor_screening intent, keyword rules, half-width
+ *     extractor, and deterministic plan builder for spatial_corridor_buffer.
  *
  * AI AGENT NOTES:
  *   - Do not invent intents or tools here that the registry does not expose;
@@ -77,9 +86,10 @@ import type {
 } from '../types';
 import type { UdzProjectType } from '../../types/tax';
 import type {
-  CoctRatesCategory,
+  CoctRatesInputCategory,
   CoctWaterMeterSizeMm,
 } from '../../services/municipalRatesService';
+import type { DcLandUseCategory } from '../../types/planning';
 
 const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
   parcels_in_buffer: [
@@ -222,6 +232,34 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'field observations',
     'inspection notes',
   ],
+  development_charges_estimate: [
+    'development charge',
+    'development charges',
+    'bulk engineering',
+    'item 139',
+    'mpbl 139',
+    'dc estimate',
+    'dc charges',
+    'engineering contributions',
+  ],
+  permitwise_prescreen: [
+    'permitwise',
+    'hard blocker',
+    'hard blockers',
+    'statutory blocker',
+    'statutory blockers',
+    'pre-screen',
+    'prescreen',
+    'proposal screening',
+    'dms screening',
+  ],
+  parcel_potential_score: [
+    'parcel potential',
+    'development potential',
+    'potential score',
+    'score development potential',
+    'urban potential',
+  ],
   valuation_estimate: [
     'estimate market value',
     'estimate property value',
@@ -284,6 +322,22 @@ const INTENT_KEYWORDS: Record<Exclude<AgentIntent, 'unknown'>, string[]> = {
     'multi-parcel comparison',
     'multi parcel comparison',
   ],
+  corridor_screening: [
+    'corridor',
+    'wayleave',
+    'trench',
+    'trenching',
+    'fiber alignment',
+    'fibre alignment',
+    'cable alignment',
+    'utility alignment',
+    'pipeline alignment',
+    'linear corridor',
+    'corridor buffer',
+    'corridor screening',
+    'centerline',
+    'centreline',
+  ],
 };
 
 export function classifyIntent(query: string): AgentIntent {
@@ -303,9 +357,13 @@ export function classifyIntent(query: string): AgentIntent {
     spectral_vegetation: 0,
     parcel_due_diligence: 0,
     bylaw_rag_inquiry: 0,
+    development_charges_estimate: 0,
+    permitwise_prescreen: 0,
+    parcel_potential_score: 0,
     valuation_estimate: 0,
     site_assembly: 0,
     parcel_comparison: 0,
+    corridor_screening: 0,
   };
   for (const [intent, keywords] of Object.entries(INTENT_KEYWORDS) as [
     Exclude<AgentIntent, 'unknown'>,
@@ -317,9 +375,22 @@ export function classifyIntent(query: string): AgentIntent {
       }
     }
   }
+  // Linear corridor / wayleave screening outranks generic circular buffer matching.
+  if (scores.corridor_screening > 0) {
+    return 'corridor_screening';
+  }
   // Composite due diligence wins when explicitly requested alongside domain words.
   if (scores.parcel_due_diligence > 0) {
     return 'parcel_due_diligence';
+  }
+  if (scores.development_charges_estimate > 0) {
+    return 'development_charges_estimate';
+  }
+  if (scores.permitwise_prescreen > 0) {
+    return 'permitwise_prescreen';
+  }
+  if (scores.parcel_potential_score > 0) {
+    return 'parcel_potential_score';
   }
   if (scores.development_pipeline > 0) {
     return 'development_pipeline';
@@ -393,13 +464,22 @@ export function extractRadiusMeters(query: string): number | undefined {
   return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
+export function extractCorridorHalfWidthMeters(query: string): number | undefined {
+  const match = query.match(
+    /(?:half[- ]?width(?:\s+of)?|buffer(?:\s+by|\s+of)?|width(?:\s+of)?|corridor(?:\s+of)?)\s+(\d+(?:\.\d+)?)\s*(?:m|meters|metres)\b|\b(\d+(?:\.\d+)?)\s*(?:m|meters|metres)\s+(?:corridor|buffer|wayleave|trench|half[- ]?width)\b/i
+  );
+  if (!match) return undefined;
+  const value = Number(match[1] ?? match[2]);
+  return Number.isFinite(value) && value > 0 && value <= 5_000 ? value : undefined;
+}
+
 export function extractBylawHints(query: string): {
   zoningCodes?: string[];
   sectionRef?: string;
 } {
   const zoningMatches = new Set<string>();
   for (const m of query.matchAll(
-    /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi
+    /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|LB1|LB2|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi
   )) {
     zoningMatches.add(m[1].toUpperCase());
   }
@@ -503,6 +583,10 @@ const VALID_RATES_METER_SIZES = new Set<number>([15, 20, 25, 32, 40, 50, 80, 100
 const RATES_AMOUNT_PATTERN =
   /(?<![\dA-Za-z])(R\s?)?(-?\d[\d,]{0,20}(?:\.\d{1,6})?)(?:\s{0,4}(billion|million|thousand|[kmb]))?\b/gi;
 
+const RATES_AGRICULTURAL_PATTERN =
+  /\b(?:agricultur(?:al|e)|farm(?:s|ing|land|house)?|small\s?holdings?|rural)\b/i;
+const RATES_COMMUNITY_PATTERN =
+  /\b(?:community|places?\s+of\s+worship|church(?:es)?|mosques?|synagogues?|temples?|public\s+benefit|pbo)\b/i;
 const RATES_INDUSTRIAL_KEYWORDS = ['industrial', 'warehouse', 'factory', 'manufacturing'];
 const RATES_COMMERCIAL_KEYWORDS = [
   'commercial',
@@ -550,7 +634,13 @@ function extractRatesMarketValueZar(query: string): number | undefined {
   return undefined;
 }
 
-function extractRatesCategory(query: string): CoctRatesCategory | undefined {
+function extractRatesCategory(query: string): CoctRatesInputCategory | undefined {
+  if (RATES_AGRICULTURAL_PATTERN.test(query)) {
+    return 'agricultural';
+  }
+  if (RATES_COMMUNITY_PATTERN.test(query)) {
+    return 'community';
+  }
   const norm = query.toLowerCase();
   if (RATES_INDUSTRIAL_KEYWORDS.some((k) => norm.includes(k))) {
     return 'industrial';
@@ -575,7 +665,7 @@ function extractRatesMeterSizeMm(query: string): CoctWaterMeterSizeMm | undefine
 
 export function extractRatesInputs(query: string): {
   marketValueZar?: number;
-  category?: CoctRatesCategory;
+  category?: CoctRatesInputCategory;
   compareFy2025: boolean;
   includeFixedUtilities: boolean;
   meterSizeMm?: CoctWaterMeterSizeMm;
@@ -586,6 +676,118 @@ export function extractRatesInputs(query: string): {
     compareFy2025: true,
     includeFixedUtilities: true,
     meterSizeMm: extractRatesMeterSizeMm(query),
+  };
+}
+
+export function extractDevelopmentChargesInputs(query: string): {
+  landUseCategory?: DcLandUseCategory;
+  zoningCode?: string;
+  baselineUnits?: number;
+  proposedUnits?: number;
+  proposedCommercialFloorAreaM2?: number;
+  ssruOrAffordableExemption?: boolean;
+} {
+  const norm = query.toLowerCase();
+  const { zoningCodes } = extractBylawHints(query);
+  const zoningCode = zoningCodes?.[0];
+
+  let landUseCategory: DcLandUseCategory | undefined;
+  if (norm.includes('mixed use') || norm.includes('mixed-use')) {
+    landUseCategory = 'mixed_use';
+  } else if (norm.includes('industrial') || norm.includes('warehouse')) {
+    landUseCategory = 'industrial';
+  } else if (norm.includes('retail') || norm.includes('shopping')) {
+    landUseCategory = 'commercial_retail';
+  } else if (norm.includes('office') || norm.includes('commercial')) {
+    landUseCategory = 'commercial_office';
+  } else if (norm.includes('single residential')) {
+    landUseCategory = 'single_residential';
+  } else if (norm.includes('general residential') || norm.includes('apartment') || norm.includes('flats')) {
+    landUseCategory = 'general_residential';
+  }
+
+  const unitsMatch = query.match(/\b(\d{1,5})\s{0,2}(?:new\s+|additional\s+|proposed\s+)?(?:units?|dwellings?|apartments?|flats?)\b/i);
+  const baselineUnitsMatch = query.match(/\b(?:from|existing|baseline)\s{1,3}(\d{1,5})\s{0,2}(?:units?|dwellings?)\b/i);
+  const glaMatch = query.match(/\b(\d{1,6})\s{0,2}(?:m2|m²|sqm|sq\s*m)\s{0,3}(?:gla|commercial|retail|office|industrial|floor\s*area)?\b/i);
+
+  const proposedUnits = unitsMatch ? Number(unitsMatch[1]) : undefined;
+  const baselineUnits = baselineUnitsMatch ? Number(baselineUnitsMatch[1]) : undefined;
+  const proposedCommercialFloorAreaM2 = glaMatch ? Number(glaMatch[1]) : undefined;
+  const ssruOrAffordableExemption =
+    norm.includes('ssru') || norm.includes('affordable') || norm.includes('exemption');
+
+  return {
+    ...(landUseCategory ? { landUseCategory } : {}),
+    ...(zoningCode ? { zoningCode } : {}),
+    ...(baselineUnits !== undefined && Number.isFinite(baselineUnits) ? { baselineUnits } : {}),
+    ...(proposedUnits !== undefined && Number.isFinite(proposedUnits) ? { proposedUnits } : {}),
+    ...(proposedCommercialFloorAreaM2 !== undefined && Number.isFinite(proposedCommercialFloorAreaM2)
+      ? { proposedCommercialFloorAreaM2 }
+      : {}),
+    ...(ssruOrAffordableExemption ? { ssruOrAffordableExemption: true } : {}),
+  };
+}
+
+export function extractPermitwisePrescreenInputs(
+  query: string,
+  request?: Pick<RunRequest, 'erfNo' | 'suburb'>
+): {
+  sg26?: string;
+  erfNumber?: string;
+  suburb?: string;
+  zoningCode?: string;
+  areaSqm?: number;
+  proposedUnits?: number;
+  estimatedFloorAreaM2?: number;
+  proposedHeightM?: number;
+  proposedParkingBays?: number;
+  yearBuilt?: number;
+  isDemolitionOrAlteration?: boolean;
+} {
+  const norm = query.toLowerCase();
+  const { erfNo, suburb } = extractErfAndSuburb(query, request);
+  const { zoningCodes } = extractBylawHints(query);
+  const yearBuilt = extractYearBuilt(query);
+  const sg26Match = query.match(/\b(C\d{19,25})\b/i);
+  const areaMatch = query.match(/\b(?:erf\s+area|extent|area|plot|site)\s{0,3}(?:of\s+)?(\d{2,6})\s{0,2}(?:m2|m²|sqm)\b/i);
+  const gfaMatch = query.match(/\b(\d{2,6})\s{0,2}(?:m2|m²|sqm)\s{0,3}(?:gfa|floor\s*area|building|development)\b/i);
+  const unitsMatch = query.match(/\b(\d{1,4})\s{0,2}(?:units?|dwellings?|apartments?)\b/i);
+  const heightMatch = query.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s{0,2}m(?:etres?|eters?)?\s{0,2}(?:tall|high|height)\b/i);
+  const parkingMatch = query.match(/\b(\d{1,4})\s{0,2}(?:parking\s+bays?|bays?)\b/i);
+
+  return {
+    ...(sg26Match ? { sg26: sg26Match[1].toUpperCase() } : {}),
+    ...(erfNo ? { erfNumber: erfNo } : {}),
+    ...(suburb ? { suburb } : {}),
+    ...(zoningCodes?.[0] ? { zoningCode: zoningCodes[0] } : {}),
+    ...(areaMatch ? { areaSqm: Number(areaMatch[1]) } : {}),
+    ...(unitsMatch ? { proposedUnits: Number(unitsMatch[1]) } : {}),
+    ...(gfaMatch ? { estimatedFloorAreaM2: Number(gfaMatch[1]) } : {}),
+    ...(heightMatch ? { proposedHeightM: Number(heightMatch[1]) } : {}),
+    ...(parkingMatch ? { proposedParkingBays: Number(parkingMatch[1]) } : {}),
+    ...(yearBuilt !== undefined ? { yearBuilt } : {}),
+    ...(norm.includes('demoli') || norm.includes('alterat') ? { isDemolitionOrAlteration: true } : {}),
+  };
+}
+
+export function extractParcelPotentialInputs(
+  query: string,
+  request?: Pick<RunRequest, 'erfNo' | 'suburb'>
+): {
+  erfNumber?: string;
+  suburb?: string;
+  zoningCode?: string;
+  areaSqm?: number;
+} {
+  const { erfNo, suburb } = extractErfAndSuburb(query, request);
+  const { zoningCodes } = extractBylawHints(query);
+  const areaMatch = query.match(/\b(\d{2,6})\s{0,2}(?:m2|m²|sqm)\b/i);
+
+  return {
+    ...(erfNo ? { erfNumber: erfNo } : {}),
+    ...(suburb ? { suburb } : {}),
+    ...(zoningCodes?.[0] ? { zoningCode: zoningCodes[0] } : {}),
+    ...(areaMatch ? { areaSqm: Number(areaMatch[1]) } : {}),
   };
 }
 
@@ -1049,6 +1251,45 @@ export function plan(request: RunRequest): AgentPlan {
       rationale:
         'Retrieve verified DMS 2015 / MPBL / SPLUMA statutory clauses and tenant-scoped parcel notes via lexical and spatial RAG.',
     });
+  } else if (intent === 'development_charges_estimate') {
+    const dcInputs = extractDevelopmentChargesInputs(query);
+    const hasDemand =
+      dcInputs.proposedUnits !== undefined ||
+      dcInputs.proposedCommercialFloorAreaM2 !== undefined;
+    steps.push({
+      stepId: '1',
+      toolName: 'coct_development_charges',
+      input: {
+        ...dcInputs,
+        ...(hasDemand ? {} : { proposedUnits: 1 }),
+      },
+      rationale:
+        'Estimate six-service City of Cape Town Development Charges under MPBL Item 139.',
+    });
+  } else if (intent === 'permitwise_prescreen') {
+    const prescreenInputs = extractPermitwisePrescreenInputs(query, request);
+    steps.push({
+      stepId: '1',
+      toolName: 'permitwise_prescreen',
+      input: {
+        ...prescreenInputs,
+        ...(center ? { center } : {}),
+      },
+      rationale:
+        'Run deterministic PermitWise statutory hard-blocker screening and CoCT DMS 2015 proposal evaluation.',
+    });
+  } else if (intent === 'parcel_potential_score') {
+    const potentialInputs = extractParcelPotentialInputs(query, request);
+    steps.push({
+      stepId: '1',
+      toolName: 'parcel_potential_score',
+      input: {
+        ...potentialInputs,
+        ...(center ? { center } : {}),
+      },
+      rationale:
+        'Evaluate composite 0-100 urban development potential score for the target parcel.',
+    });
   } else if (intent === 'site_assembly') {
     if (!center) {
       return fallback(query, 'site_assembly', 'center coordinates are required');
@@ -1181,6 +1422,38 @@ export function plan(request: RunRequest): AgentPlan {
         'valuation_estimate',
         'center coordinates or parcel area / municipal value are required'
       );
+    }
+  } else if (intent === 'corridor_screening') {
+    const corridorCoords =
+      request.corridorCoordinates ?? request.corridorLineString?.coordinates;
+    if (!Array.isArray(corridorCoords) || corridorCoords.length < 2) {
+      return fallback(
+        query,
+        'corridor_screening',
+        'corridor LineString coordinates (>= 2 vertices) are required'
+      );
+    }
+    const halfWidthMeters =
+      request.corridorHalfWidthMeters ?? extractCorridorHalfWidthMeters(query) ?? 15;
+    steps.push({
+      stepId: '1',
+      toolName: 'spatial_corridor_buffer',
+      input: {
+        coordinates: corridorCoords,
+        halfWidthMeters,
+      },
+      rationale: `Compute geodesic trench length and ${halfWidthMeters}m corridor buffer polygon around the drawn alignment.`,
+    });
+    if (/\b(parcel|parcels|erf|erven|intersect|screen|conflict|wayleave)\b/i.test(query)) {
+      steps.push({
+        stepId: '2',
+        toolName: 'cct_parcels',
+        input: {
+          polygonJson: { $step: '1', field: 'geometry' },
+          maxFeatures: 50,
+        },
+        rationale: 'Screen intersecting Cape Town cadastral parcels along the buffered corridor.',
+      });
     }
   } else {
     return fallback(query, intent, undefined);

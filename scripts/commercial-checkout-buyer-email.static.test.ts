@@ -71,13 +71,15 @@ const SERVER_PATH = join(here, '..', 'server.ts');
 const MOUNT_PATHS = [
   join(here, '..', 'src', 'components', 'map', 'RightDetailDrawer.tsx'),
   join(here, '..', 'src', 'components', 'planning', 'permitwise', 'FeasibilityDossierExportModal.tsx'),
+  join(here, '..', 'src', 'pages', 'app', 'ParcelDetailPage.tsx'),
 ];
 
-/** Strip block and line comments so assertions never match documentation. */
+/** Strip block and line comments in a single pass so /* inside a // comment cannot swallow code. */
 function stripComments(text: string): string {
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+  return text.replace(
+    /\/\*[\s\S]*?\*\/|(^|[^:])\/\/.*$/gm,
+    (match, prefix?: string) => (match.startsWith('/*') ? '' : (prefix ?? '')),
+  );
 }
 
 const client = stripComments(readFileSync(CLIENT_PATH, 'utf8'));

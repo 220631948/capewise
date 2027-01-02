@@ -2,24 +2,28 @@
  * ============================================================
  * FILE: src/services/permitwise/LiquorComplianceService.ts
  * PURPOSE:
- *   Deterministic Western Cape Liquor Act (Act 4 of 2008) & City of Cape Town
- *   Development Management Scheme (DMS 2015) liquor siting compliance engine,
- *   plus City of Cape Town Control of Undertakings that Sell Liquor to the
- *   Public By-law, 2013 trading-hours screening under WCLA Section 59.
+ *   Deterministic Western Cape Liquor Act (Act 4 of 2008, as amended by Act 10
+ *   of 2010 and Act 3 of 2015) & City of Cape Town Development Management
+ *   Scheme (DMS 2015) liquor siting compliance engine, plus City of Cape Town
+ *   Control of Undertakings that Sell Liquor to the Public By-law, 2013 (as
+ *   amended 2014) trading-hours screening under WCLA Section 59(1).
  *
  * RESPONSIBILITIES:
- *   - Map normalized Cape Town zoning codes to DMS 2015 primary, additional,
- *     consent, or prohibited/rezoning rights for alcohol land uses
- *   - Evaluate WCLA Section 36(1)(b)-(c) zoning prerequisites for on-consumption
+ *   - Map normalized Cape Town zoning codes to canonical DMS 2015 primary,
+ *     additional, consent, or prohibited/rezoning rights for alcohol land uses
+ *   - Evaluate WCLA Section 36(1)(b) zoning prerequisites for on-consumption
  *     and off-consumption liquor licence applications
- *   - Resolve CoCT 2013 Liquor Trading By-law Categories 1 to 4 default trading
- *     days and hours and Section 6 extended / Sunday off-consumption triggers
- *     under WCLA Section 59(1)-(2)
+ *   - Resolve CoCT 2013 Liquor Trading By-law Categories 1 to 6 default trading
+ *     days and hours, premises-type Schedule rows (including Hotel 11:00-02:00),
+ *     Section 5 off-consumption hours (09:00-18:00), Section 6(5) extension
+ *     prohibitions (Categories 1, 2, and 6), and Section 6(6)(a), 6(6)(b),
+ *     6(7), and 6(9) triggers under WCLA Section 59(1)
  *   - Fail closed (ZONING_UNAVAILABLE) whenever zoning is missing or unrecognized
  *
  * ARCHITECTURE ROLE:
- *   Pure domain service in src/services/permitwise/ with zero network I/O,
- *   consumed by LiquorSitingWorkbench, liquorSitingDossierPdf, and tests.
+ *   Pure domain service in src/services/permitwise/ with zero network I/O or
+ *   Node-only APIs, consumed by LiquorSitingWorkbench, liquorSitingDossierPdf,
+ *   planningDossierRoutes, and tests.
  *
  * KEY ELEMENTS:
  *   - evaluateLiquorCompliance()
@@ -28,15 +32,18 @@
  *
  * DEPENDENCIES:
  *   - ./dms2015Registry (DMS_2015_RULES_MATRIX, getDmsZoningRules, matchLandUseIntent, normalizeDmsZoningCode)
- *   - ./DmsScheduleRepository (DMS_SCHEDULE_VERSION)
+ *   - ./liquorStatutoryRegistry (COCT_LIQUOR_BYLAW_SCHEDULE, getPremisesScheduleRow, getVenueSubtypeMapping, resolveLiquorBylawCategoryForZone)
+ *   - ./statutoryCitationRegistry (getStatutoryCitation)
  *
  * DATA FLOW:
  *   Input:  LiquorComplianceInput (zoningCode, licenceType, venueSubtype, proposedTradingWindow)
- *   Output: Deterministic LiquorComplianceResult with zoning verdict, WCLA Section 36
- *           prerequisites, CoCT 2013 By-law Category 1-4 trading hours, and statutory disclaimer
+ *   Output: Deterministic LiquorComplianceResult with zoning verdict, WCLA Section 36(1)(b)
+ *           prerequisites, CoCT 2013 By-law trading hours, and statutory disclaimer
  *
  * CHANGE NOTES:
- *   - 2026-12-31: Initial creation for Western Cape liquor licensing siting workbench.
+ *   - 2026-12-31: Refactored to read all trading-hours ceilings, Category 1-6 mappings,
+ *     hotel Schedule overrides, and primary-source WCLA citations from
+ *     liquorStatutoryRegistry.ts and statutoryCitationRegistry.ts.
  * ============================================================
  */
 
@@ -49,16 +56,23 @@ import {
   type DmsZoneRules,
   type LandUseIntentMatch,
 } from './dms2015Registry';
+import {
+  COCT_LIQUOR_BYLAW_SCHEDULE,
+  getPremisesScheduleRow,
+  getVenueSubtypeMapping,
+  resolveLiquorBylawCategoryForZone,
+  type CoctLiquorScheduleCategoryId,
+  type LiquorSchedulePremisesType,
+  type LiquorVenueSubtypeKey,
+} from './liquorStatutoryRegistry';
+import { getStatutoryCitation } from './statutoryCitationRegistry';
+import { LIQUOR_STATUTORY_DISCLAIMER } from './liquorStatutoryDisclaimer';
+
+export { LIQUOR_STATUTORY_DISCLAIMER };
 
 export type LiquorLicenceType = 'on_consumption' | 'off_consumption';
 
-export type LiquorVenueSubtype =
-  | 'restaurant_bar'
-  | 'hotel_lounge'
-  | 'place_of_entertainment'
-  | 'tavern'
-  | 'liquor_shop'
-  | 'micro_manufacturer_taproom';
+export type LiquorVenueSubtype = LiquorVenueSubtypeKey;
 
 export type LiquorZoningComplianceStatus =
   | 'PERMITTED_PRIMARY'
@@ -67,7 +81,7 @@ export type LiquorZoningComplianceStatus =
   | 'REZONING_REQUIRED'
   | 'ZONING_UNAVAILABLE';
 
-export type CoctBylawCategory = 'CATEGORY_1' | 'CATEGORY_2' | 'CATEGORY_3' | 'CATEGORY_4' | 'UNRESOLVED';
+export type CoctBylawCategory = CoctLiquorScheduleCategoryId | 'UNRESOLVED';
 
 export interface ProposedTradingWindow {
   /** Proposed weekday / Saturday closing hour in 24h clock (e.g. 18, 20, 23, 24 for midnight, 26 for 02:00, 28 for 04:00). */
@@ -130,59 +144,8 @@ export interface LiquorComplianceResult {
   readonly statutoryDisclaimer: string;
 }
 
-export const LIQUOR_STATUTORY_DISCLAIMER =
-  'Indicative regulatory intelligence only. This screening does not replace an official City of Cape Town zoning certificate, a South African Police Service Designated Liquor Officer (DLO) report, or formal adjudication by the Western Cape Liquor Authority (WCLA) Liquor Licensing Tribunal.';
-
-const SUBTYPE_TO_STATUTORY_USE: Readonly<Record<LiquorVenueSubtype, string>> = Object.freeze({
-  restaurant_bar: 'Sale of alcoholic beverages',
-  hotel_lounge: 'Sale of alcoholic beverages',
-  place_of_entertainment: 'Place of entertainment',
-  tavern: 'Tavern',
-  liquor_shop: 'Liquor shop',
-  micro_manufacturer_taproom: 'Sale of alcoholic beverages',
-});
-
 export function defaultVenueSubtypeForLicence(licenceType: LiquorLicenceType): LiquorVenueSubtype {
   return licenceType === 'off_consumption' ? 'liquor_shop' : 'restaurant_bar';
-}
-
-function resolveCoctBylawCategory(zoneCode: string | null): {
-  category: CoctBylawCategory;
-  label: string;
-} {
-  if (!zoneCode) {
-    return {
-      category: 'UNRESOLVED',
-      label: 'Unresolved (Zoning Unavailable)',
-    };
-  }
-
-  if (/^GI[12]$/.test(zoneCode)) {
-    return {
-      category: 'CATEGORY_4',
-      label: 'Category 4 — General Industrial & Commercial Entertainment',
-    };
-  }
-
-  if (/^GB[1-7]$/.test(zoneCode) || /^MU[23]$/.test(zoneCode)) {
-    return {
-      category: 'CATEGORY_3',
-      label: 'Category 3 — General Business & High-Intensity Mixed Use',
-    };
-  }
-
-  if (zoneCode === 'LB2' || zoneCode === 'MU1') {
-    return {
-      category: 'CATEGORY_2',
-      label: 'Category 2 — Local Business 2 & Mixed Use 1',
-    };
-  }
-
-  // SR1, SR2, GR1-GR6, LB1, CO1-CO2, OS1-OS3 fall under Category 1 (Residential / Neighbourhood / Open Space / Community)
-  return {
-    category: 'CATEGORY_1',
-    label: 'Category 1 — Residential, Local Business 1, Community & Open Space',
-  };
 }
 
 function formatHour24(hour24: number): string {
@@ -192,22 +155,25 @@ function formatHour24(hour24: number): string {
 
 /**
  * Evaluates City of Cape Town Control of Undertakings that Sell Liquor to the
- * Public By-law, 2013 trading days/hours and Section 6 extended/Sunday rules
- * under Western Cape Liquor Act 4 of 2008 Section 59(1)-(2).
+ * Public By-law, 2013 (as amended 2014) trading days/hours, premises-type
+ * Schedule rows, and Section 6 extended/Sunday rules under WCLA Section 59(1).
  */
 export function evaluateCoctTradingHours(
   zoneCode: string | null,
   licenceType: LiquorLicenceType,
   proposed?: ProposedTradingWindow,
+  venueSubtype?: LiquorVenueSubtype,
 ): CoctTradingHoursEvaluation {
-  const { category, label } = resolveCoctBylawCategory(zoneCode);
-  const statutoryCitation =
-    'Western Cape Liquor Act 4 of 2008 Section 59(1)-(2); CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 (Sections 5 & 6)';
+  const normalizedZone = zoneCode ? normalizeDmsZoningCode(zoneCode) : null;
+  const categoryRule = resolveLiquorBylawCategoryForZone(normalizedZone);
+  const wcla59 = getStatutoryCitation('WCLA_SECTION_59_1_TRADING_HOURS');
+  const sectionRules = COCT_LIQUOR_BYLAW_SCHEDULE.sectionRules;
 
-  if (category === 'UNRESOLVED') {
+  if (!categoryRule) {
+    const statutoryCitation = `${wcla59.fullCitation}; ${sectionRules.section5.citation}`;
     return {
       bylawCategory: 'UNRESOLVED',
-      categoryLabel: label,
+      categoryLabel: 'Unresolved (Zoning Unavailable)',
       statutoryCitation,
       standardTradingDays: 'Unverified — zoning required',
       standardOpeningTime: 'Unverified',
@@ -231,54 +197,53 @@ export function evaluateCoctTradingHours(
   const consentPrerequisites: string[] = [];
 
   if (licenceType === 'off_consumption') {
-    // CoCT 2013 By-law Section 5 & Section 6: Off-consumption standard Mon-Sat 08:00-18:00;
-    // Section 6(1) allows extended Mon-Sat 18:00-20:00 and Sunday 11:00-18:00 via Subcouncil application.
-    const standardClosingHour24 = 18;
-    const maxExtendedClosingHour24 = 20;
-    const requestedClose = proposed?.closingHour24 ?? standardClosingHour24;
+    const off = COCT_LIQUOR_BYLAW_SCHEDULE.offConsumption;
+    const requestedClose = proposed?.closingHour24 ?? off.standardClosingHour24;
     const sundayRequested = Boolean(proposed?.sundayTradingRequested);
 
     const section6ExtendedHoursRequired =
-      requestedClose > standardClosingHour24 && requestedClose <= maxExtendedClosingHour24;
-    const exceedsMaximumCeiling = requestedClose > maxExtendedClosingHour24;
+      requestedClose > off.standardClosingHour24 && requestedClose <= off.maxExtendedClosingHour24;
+    const exceedsMaximumCeiling = requestedClose > off.maxExtendedClosingHour24;
     const section6SundayTradingRequired = sundayRequested;
 
     if (section6ExtendedHoursRequired) {
       flags.push(
-        `Proposed closing time (${formatHour24(requestedClose)}) exceeds standard off-consumption limit (18:00); requires a Section 6(1) Extended Liquor Trading Hours application (18:00-20:00).`,
+        `Proposed closing time (${formatHour24(requestedClose)}) exceeds standard off-consumption limit (${off.standardClosingTime} under Section 5); requires a Section 6(6)(b) Extended Liquor Trading Hours application (${off.standardClosingTime}-${off.maxExtendedClosingTime}) assessed under Section 6(9).`,
       );
       consentPrerequisites.push(
-        'CoCT By-law 2013 Section 6(1) Extended Trading Hours application (Mon-Sat 18:00-20:00) submitted to City Health / Subcouncil with public participation.',
+        `${off.extendedHoursCitation}: Mon-Sat extended off-consumption trading (${off.standardClosingTime}-${off.maxExtendedClosingTime}) submitted to City Health / Subcouncil with public participation.`,
       );
     }
     if (exceedsMaximumCeiling) {
       flags.push(
-        `Proposed closing time (${formatHour24(requestedClose)}) exceeds the maximum CoCT 2013 By-law off-consumption ceiling of 20:00 under WCLA Section 59(1)-(2).`,
+        `Proposed closing time (${formatHour24(requestedClose)}) exceeds the maximum CoCT 2013 By-law off-consumption ceiling of ${off.maxExtendedClosingTime} under Section 6(6)(b) and ${wcla59.sectionRef}.`,
       );
     }
     if (section6SundayTradingRequired) {
       flags.push(
-        'Sunday off-consumption trading is prohibited by default; requires a separate Section 6(1) Sunday Trading application (11:00-18:00) approved by the relevant Subcouncil.',
+        `Sunday off-consumption trading is prohibited by default under Section 5; requires a separate Section 6(7) Sunday Trading application (${off.sundayOpeningTime}-${off.sundayClosingTime}) assessed under Section 6(9) and approved by the relevant Subcouncil.`,
       );
       consentPrerequisites.push(
-        'CoCT By-law 2013 Section 6(1) Sunday Off-Consumption Trading application (11:00-18:00) with Ward Councillor and Subcouncil comment.',
+        `${off.sundayTradingCitation}: Sunday off-consumption trading (${off.sundayOpeningTime}-${off.sundayClosingTime}) with Ward Councillor and Subcouncil comment.`,
       );
     }
 
+    const statutoryCitation = `${wcla59.fullCitation}; CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 (Section 5, Section 6(6)(b), Section 6(7) & Section 6(9))`;
+
     return {
-      bylawCategory: category,
-      categoryLabel: label,
+      bylawCategory: categoryRule.id,
+      categoryLabel: categoryRule.label,
       statutoryCitation,
-      standardTradingDays: 'Monday to Saturday (Sunday closed by default)',
-      standardOpeningTime: '08:00',
-      standardClosingTime: '18:00',
-      standardClosingHour24,
-      extendedHoursEligible: true,
-      maxExtendedClosingTime: '20:00',
-      maxExtendedClosingHour24,
-      sundayDefaultPermitted: false,
-      sundaySection6Eligible: true,
-      sundayHoursWindow: '11:00 - 18:00 (Section 6 approval required)',
+      standardTradingDays: off.standardTradingDays,
+      standardOpeningTime: off.standardOpeningTime,
+      standardClosingTime: off.standardClosingTime,
+      standardClosingHour24: off.standardClosingHour24,
+      extendedHoursEligible: off.extendedHoursEligible,
+      maxExtendedClosingTime: off.maxExtendedClosingTime,
+      maxExtendedClosingHour24: off.maxExtendedClosingHour24,
+      sundayDefaultPermitted: off.sundayDefaultPermitted,
+      sundaySection6Eligible: off.sundaySection6Eligible,
+      sundayHoursWindow: off.sundayHoursWindow,
       section6ExtendedHoursRequired,
       section6SundayTradingRequired,
       exceedsMaximumCeiling,
@@ -288,32 +253,16 @@ export function evaluateCoctTradingHours(
   }
 
   // On-consumption Schedule (CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013)
-  let standardClosingHour24: number;
-  let standardClosingTime: string;
-  let extendedHoursEligible = false;
-  let maxExtendedClosingHour24: number | null = null;
-  let maxExtendedClosingTime: string | null = null;
+  const premisesType: LiquorSchedulePremisesType = venueSubtype
+    ? getVenueSubtypeMapping(venueSubtype).schedulePremisesType
+    : 'business_premises';
+  const scheduleRow = getPremisesScheduleRow(categoryRule.id, premisesType);
 
-  if (category === 'CATEGORY_1') {
-    standardClosingHour24 = 23;
-    standardClosingTime = '23:00';
-    extendedHoursEligible = false;
-    maxExtendedClosingHour24 = null;
-    maxExtendedClosingTime = null;
-  } else if (category === 'CATEGORY_2') {
-    standardClosingHour24 = 24;
-    standardClosingTime = '00:00';
-    extendedHoursEligible = true;
-    maxExtendedClosingHour24 = 26; // 02:00 next day
-    maxExtendedClosingTime = '02:00';
-  } else {
-    // CATEGORY_3 (GB1-GB7, MU2-MU3) and CATEGORY_4 (GI1-GI2)
-    standardClosingHour24 = 26; // 02:00 next day
-    standardClosingTime = '02:00';
-    extendedHoursEligible = true;
-    maxExtendedClosingHour24 = 28; // 04:00 next day
-    maxExtendedClosingTime = '04:00';
-  }
+  const standardClosingHour24 = scheduleRow.closingHour24;
+  const standardClosingTime = scheduleRow.closingTime;
+  const extendedHoursEligible = categoryRule.extendedHoursEligible;
+  const maxExtendedClosingHour24 = categoryRule.maxExtendedClosingHour24;
+  const maxExtendedClosingTime = categoryRule.maxExtendedClosingTime;
 
   const requestedClose = proposed?.closingHour24 ?? standardClosingHour24;
   const maxAllowed = maxExtendedClosingHour24 ?? standardClosingHour24;
@@ -323,30 +272,32 @@ export function evaluateCoctTradingHours(
 
   if (section6ExtendedHoursRequired) {
     flags.push(
-      `Proposed on-consumption closing time (${formatHour24(requestedClose)}) exceeds ${category.replace('_', ' ')} standard limit (${standardClosingTime}); requires a Section 6(1) Extended Liquor Trading Hours application (up to ${maxExtendedClosingTime}).`,
+      `Proposed on-consumption closing time (${formatHour24(requestedClose)}) exceeds ${categoryRule.id.replace('_', ' ')} standard limit (${standardClosingTime}); requires a Section 6(6)(a) Extended Liquor Trading Hours application (up to ${maxExtendedClosingTime}) assessed under Section 6(9).`,
     );
     consentPrerequisites.push(
-      `CoCT By-law 2013 Section 6(1) Extended On-Consumption Trading Hours application (${standardClosingTime}-${maxExtendedClosingTime}) with Subcouncil and Law Enforcement comment.`,
+      `CoCT By-law 2013 Section 6(6)(a) & Section 6(9) Extended On-Consumption Trading Hours application (${standardClosingTime}-${maxExtendedClosingTime}) with Subcouncil and Law Enforcement comment.`,
     );
   }
 
   if (exceedsMaximumCeiling) {
     flags.push(
-      `Proposed on-consumption closing time (${formatHour24(requestedClose)}) exceeds the maximum permitted ceiling (${formatHour24(maxAllowed)}) for ${label} under WCLA Section 59(1)-(2).`,
+      `Proposed on-consumption closing time (${formatHour24(requestedClose)}) exceeds the maximum permitted ceiling (${formatHour24(maxAllowed)}) for ${categoryRule.label} (${scheduleRow.label}) under ${wcla59.sectionRef}.`,
     );
     if (!extendedHoursEligible) {
       consentPrerequisites.push(
-        'Category 1 zones are capped at 23:00 and do not qualify for Section 6 extended hours beyond 23:00 without rezoning.',
+        `${sectionRules.section6_5.citation}: ${categoryRule.section6Summary}`,
       );
     }
   }
 
+  const statutoryCitation = `${wcla59.fullCitation}; CoCT Control of Undertakings that Sell Liquor to the Public By-law, 2013 (Schedule Category ${categoryRule.categoryNumber}; ${categoryRule.section6Rule})`;
+
   return {
-    bylawCategory: category,
-    categoryLabel: label,
+    bylawCategory: categoryRule.id,
+    categoryLabel: categoryRule.label,
     statutoryCitation,
     standardTradingDays: 'Monday to Sunday',
-    standardOpeningTime: '11:00',
+    standardOpeningTime: scheduleRow.openingTime,
     standardClosingTime,
     standardClosingHour24,
     extendedHoursEligible,
@@ -354,7 +305,7 @@ export function evaluateCoctTradingHours(
     maxExtendedClosingHour24,
     sundayDefaultPermitted: true,
     sundaySection6Eligible: false,
-    sundayHoursWindow: `11:00 - ${standardClosingTime} (included in standard on-consumption hours)`,
+    sundayHoursWindow: `${scheduleRow.openingTime} - ${standardClosingTime} (included in standard on-consumption hours)`,
     section6ExtendedHoursRequired,
     section6SundayTradingRequired: false,
     exceedsMaximumCeiling,
@@ -364,16 +315,32 @@ export function evaluateCoctTradingHours(
 }
 
 /**
- * Deterministically evaluates CoCT DMS 2015 zoning rights, WCLA Section 36(1)(b)-(c)
+ * Deterministically evaluates CoCT DMS 2015 zoning rights, WCLA Section 36(1)(b)
  * zoning prerequisites, and CoCT 2013 By-law trading hours for a Cape Town parcel.
  */
 export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorComplianceResult {
   const venueSubtype = input.venueSubtype ?? defaultVenueSubtypeForLicence(input.licenceType);
-  const mappedStatutoryUseName = SUBTYPE_TO_STATUTORY_USE[venueSubtype];
+  const subtypeMapping = getVenueSubtypeMapping(venueSubtype);
+  const mappedStatutoryUseName = subtypeMapping.canonicalDmsUse;
   const rawZone = typeof input.zoningCode === 'string' ? input.zoningCode.trim() : '';
 
+  const wcla34a = getStatutoryCitation('WCLA_SECTION_34_1_A_PUBLIC_INTEREST');
+  const wcla34e = getStatutoryCitation('WCLA_SECTION_34_1_E_PROTECTED_GROUPS');
+  const wcla36b = getStatutoryCitation('WCLA_SECTION_36_1_B_ZONING');
+  const wcla59 = getStatutoryCitation('WCLA_SECTION_59_1_TRADING_HOURS');
+  const wclaRegs = getStatutoryCitation('WCLA_REGULATIONS_2011');
+  const mpbl42a = getStatutoryCitation('MPBL_SECTION_42_A_REZONING');
+  const mpbl42i = getStatutoryCitation('MPBL_SECTION_42_I_CONSENT_USE');
+
+  const wcla34SummaryCitation = `${wcla34a.fullCitation} & ${wcla34e.sectionRef}`;
+
   if (!rawZone) {
-    const tradingHours = evaluateCoctTradingHours(null, input.licenceType, input.proposedTradingWindow);
+    const tradingHours = evaluateCoctTradingHours(
+      null,
+      input.licenceType,
+      input.proposedTradingWindow,
+      venueSubtype,
+    );
     return {
       status: 'ZONING_UNAVAILABLE',
       normalizedZoneCode: null,
@@ -387,7 +354,7 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
       dmsScheduleVersion: DMS_SCHEDULE_VERSION,
       wclaSection36: {
         requiredDocument: 'Official City of Cape Town Zoning Certificate or Approved Planning Application',
-        statutoryCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)-(c)',
+        statutoryCitation: wcla36b.fullCitation,
         municipalApplicationRequired: true,
         municipalApplicationType: 'Zoning Verification Required (Fail-Closed)',
         summary:
@@ -395,12 +362,13 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
       },
       tradingHours,
       statutoryCitations: [
-        'Western Cape Liquor Act 4 of 2008 Section 34(a) & Section 34(e)',
-        'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)-(c)',
-        'Western Cape Liquor Act 4 of 2008 Section 59(1)-(2)',
+        wcla34SummaryCitation,
+        wcla36b.fullCitation,
+        wcla59.fullCitation,
       ],
       advisoryNotes: [
         'Zoning code is missing or unverified; cannot confirm DMS 2015 liquor rights or CoCT 2013 By-law trading category.',
+        subtypeMapping.explanatoryNote,
       ],
       statutoryDisclaimer: LIQUOR_STATUTORY_DISCLAIMER,
     };
@@ -410,7 +378,12 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
   const knownZone = Object.prototype.hasOwnProperty.call(DMS_2015_RULES_MATRIX, normalizedZone);
 
   if (!knownZone) {
-    const tradingHours = evaluateCoctTradingHours(null, input.licenceType, input.proposedTradingWindow);
+    const tradingHours = evaluateCoctTradingHours(
+      null,
+      input.licenceType,
+      input.proposedTradingWindow,
+      venueSubtype,
+    );
     return {
       status: 'ZONING_UNAVAILABLE',
       normalizedZoneCode: null,
@@ -424,19 +397,20 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
       dmsScheduleVersion: DMS_SCHEDULE_VERSION,
       wclaSection36: {
         requiredDocument: 'Official City of Cape Town Zoning Certificate',
-        statutoryCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)-(c)',
+        statutoryCitation: wcla36b.fullCitation,
         municipalApplicationRequired: true,
         municipalApplicationType: 'Manual Zoning Verification Required',
         summary:
-          `Zoning code "${rawZone}" is not in the canonical 27-zone CoCT DMS 2015 schedule. Confirm special or overlay zoning manually before lodging a WCLA Section 36 application.`,
+          `Zoning code "${rawZone}" is not in the canonical 27-zone CoCT DMS 2015 schedule. Confirm special or overlay zoning manually before lodging a ${wcla36b.sectionRef} application.`,
       },
       tradingHours,
       statutoryCitations: [
-        'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)-(c)',
-        'Western Cape Liquor Act 4 of 2008 Section 59(1)-(2)',
+        wcla36b.fullCitation,
+        wcla59.fullCitation,
       ],
       advisoryNotes: [
         `Unrecognized zoning "${rawZone}" fails closed; confirm whether the parcel carries a Special Zone or Site Development Plan condition.`,
+        subtypeMapping.explanatoryNote,
       ],
       statutoryDisclaimer: LIQUOR_STATUTORY_DISCLAIMER,
     };
@@ -444,20 +418,25 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
 
   const zoneRules = getDmsZoningRules(normalizedZone);
   const dmsMatch = matchLandUseIntent(mappedStatutoryUseName, normalizedZone);
-  const tradingHours = evaluateCoctTradingHours(normalizedZone, input.licenceType, input.proposedTradingWindow);
+  const tradingHours = evaluateCoctTradingHours(
+    normalizedZone,
+    input.licenceType,
+    input.proposedTradingWindow,
+    venueSubtype,
+  );
 
   let status: LiquorZoningComplianceStatus;
   let wclaSection36: WclaSection36Prerequisite;
-  const advisoryNotes: string[] = [];
+  const advisoryNotes: string[] = [subtypeMapping.explanatoryNote];
 
   if (dmsMatch?.regulatoryStatus === 'PRIMARY_RIGHT') {
     status = 'PERMITTED_PRIMARY';
     wclaSection36 = {
       requiredDocument: 'City of Cape Town Zoning Certificate confirming primary right',
-      statutoryCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)',
+      statutoryCitation: wcla36b.fullCitation,
       municipalApplicationRequired: false,
       municipalApplicationType: null,
-      summary: `${mappedStatutoryUseName} is a Primary Right in ${zoneRules.code} (${zoneRules.name}). Obtain a current municipal zoning certificate to accompany the WCLA Section 36 application.`,
+      summary: `${mappedStatutoryUseName} is a Primary Right in ${zoneRules.code} (${zoneRules.name}). Obtain a current municipal zoning certificate to accompany the ${wcla36b.sectionRef} application.`,
     };
     advisoryNotes.push(
       `Primary right under ${dmsMatch.policyReference}; confirm no restrictive title-deed conditions prohibit liquor trading (CoCT MPBL Section 42).`,
@@ -466,7 +445,7 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
     status = 'PERMITTED_ADDITIONAL';
     wclaSection36 = {
       requiredDocument: 'City of Cape Town Zoning Certificate and proof of compliance with DMS additional-use conditions',
-      statutoryCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)',
+      statutoryCitation: wcla36b.fullCitation,
       municipalApplicationRequired: false,
       municipalApplicationType: null,
       summary: `${mappedStatutoryUseName} is permitted as an Additional Use in ${zoneRules.code} subject to DMS conditions.`,
@@ -475,38 +454,38 @@ export function evaluateLiquorCompliance(input: LiquorComplianceInput): LiquorCo
     status = 'CONSENT_USE_REQUIRED';
     wclaSection36 = {
       requiredDocument: 'Approved CoCT MPBL Section 42(i) Consent Use or pending planning application confirmation',
-      statutoryCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)-(c); CoCT MPBL Section 42(i)',
+      statutoryCitation: `${wcla36b.fullCitation}; ${mpbl42i.noticePrefix}`,
       municipalApplicationRequired: true,
       municipalApplicationType: 'CoCT MPBL Section 42(i) Consent Use Application',
       summary: `${mappedStatutoryUseName} requires municipal Consent Use approval under CoCT MPBL Section 42(i) in ${zoneRules.code} (${zoneRules.name}). Public participation under CoCT MPBL Sections 79-82 applies.`,
     };
     advisoryNotes.push(
-      'Lodge the municipal Consent Use application (CoCT MPBL Section 42(i)) and obtain proof of submission or approval prior to WCLA Section 36 adjudication.',
+      `Lodge the municipal Consent Use application (CoCT MPBL Section 42(i)) and obtain proof of submission or approval prior to ${wcla36b.sectionRef} adjudication.`,
     );
   } else {
     status = 'REZONING_REQUIRED';
     wclaSection36 = {
       requiredDocument: 'Approved CoCT MPBL Section 42(a) Rezoning Application to a permitting base zone',
-      statutoryCitation: 'Western Cape Liquor Act 4 of 2008 Section 36(1)(b)-(c); CoCT MPBL Section 42(a)',
+      statutoryCitation: `${wcla36b.fullCitation}; ${mpbl42a.noticePrefix}`,
       municipalApplicationRequired: true,
       municipalApplicationType: 'CoCT MPBL Section 42(a) Rezoning Application',
       summary: `${mappedStatutoryUseName} is prohibited as of right or consent in ${zoneRules.code} (${zoneRules.name}). A formal rezoning application under CoCT MPBL Section 42(a) is required before a WCLA licence can be granted.`,
     };
     advisoryNotes.push(
-      `Prohibited in base zone ${zoneRules.code}; WCLA Section 34(a) public-interest risk is elevated in predominantly residential or community zones.`,
+      `Prohibited in base zone ${zoneRules.code}; ${wcla34a.sectionRef} public-interest risk is elevated in predominantly residential or community zones.`,
     );
   }
 
   advisoryNotes.push(
-    'WCLA Section 34(e) and Western Cape Liquor Regulations 2011 require Designated Liquor Officer (DLO) proximity reporting on schools, places of worship, aged-care facilities, rehabilitation centres, and residential areas.',
+    `${wcla34e.sectionRef} and ${wclaRegs.sectionRef} require Designated Liquor Officer (DLO) proximity reporting on residential areas (Section 34(1)(e)(i)), aged-care facilities (Section 34(1)(e)(ii)), schools (Section 34(1)(e)(iii)), rehabilitation centres (Section 34(1)(e)(iv)), and places of worship (Section 34(1)(e)(v)).`,
   );
 
   const statutoryCitations: string[] = [
     dmsMatch?.policyReference || zoneRules.bylawSection,
-    'Western Cape Liquor Act 4 of 2008 Section 34(a) & Section 34(e)',
+    wcla34SummaryCitation,
     wclaSection36.statutoryCitation,
     tradingHours.statutoryCitation,
-    'Western Cape Liquor Regulations, 2011 (Provincial Gazette 6941)',
+    wclaRegs.fullCitation,
   ];
 
   return {

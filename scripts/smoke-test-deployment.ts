@@ -19,6 +19,7 @@
  *
  * KEY ELEMENTS:
  *   - probeEndpointWithRetry: Handles HTTP requests with exponential backoff
+ *   - reportConnectorContractOutcomes: Evaluates Step 5 connector probes (fail-open or fail-closed)
  *   - runSmokeTests: Main orchestrator executing all probes in sequence
  *
  * DEPENDENCIES:
@@ -30,6 +31,8 @@
  *
  * CHANGE NOTES:
  *   - 2026-09-13: Initial implementation for production deployment pipeline.
+ *   - 2026-12-30: Added fail-closed contract probe enforcement via `--require-contracts`
+ *     and `REQUIRE_CONNECTOR_PROBES=true` in Step 5.
  *
  * AI AGENT NOTES:
  *   - Default API host is https://capewise-fd-dev-api.azurewebsites.net
@@ -38,7 +41,13 @@
  * ============================================================
  */
 
-import { runConnectorContractProbes } from './probe-connector-contracts.ts';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import {
+  isRequireConnectorProbesEnabled,
+  runConnectorContractProbes,
+  type SingleProbeOutcome,
+} from './probe-connector-contracts.ts';
 
 interface ProbeResult {
   ok: boolean;
@@ -95,6 +104,16 @@ async function probeWithRetry(
         return { ok: false, status: response.status, durationMs, data };
       }
 
+      if (attempt === maxRetries) {
+        return {
+          ok: false,
+          status: response.status,
+          durationMs,
+          data,
+          error: `Server returned HTTP ${response.status} after ${maxRetries} attempts`,
+        };
+      }
+
       console.warn(`    [RETRY ${attempt}/${maxRetries}] Server returned HTTP ${response.status}. Retrying in ${delay}ms...`);
     } catch (err: any) {
       const durationMs = Date.now() - startTime;
@@ -111,21 +130,95 @@ async function probeWithRetry(
   return { ok: false, status: 0, durationMs: 0, error: 'Max retries exhausted' };
 }
 
+export function reportConnectorContractOutcomes(
+  outcomes: readonly SingleProbeOutcome[],
+  requireContracts: boolean,
+  assertFn: (condition: boolean, testName: string, detail?: string) => void = assert,
+  logFn: (message: string) => void = console.log,
+): void {
+  for (const outcome of outcomes) {
+    if (outcome.status === 'skipped' && !requireContracts) {
+      logFn(`  ○ [SKIP] ${outcome.name} — ${outcome.detail}`);
+    } else if (outcome.status === 'skipped' && requireContracts) {
+      assertFn(
+        false,
+        `Contract probe ${outcome.name} (required)`,
+        `Skipped while fail-closed contract enforcement is active (--require-contracts / REQUIRE_CONNECTOR_PROBES=true): ${outcome.detail}`,
+      );
+    } else {
+      assertFn(
+        outcome.status === 'passed',
+        `Contract probe ${outcome.name}`,
+        outcome.detail,
+      );
+    }
+  }
+}
+
 async function runSmokeTests() {
+  const requireContracts = isRequireConnectorProbesEnabled();
+
   console.log('====================================================');
   console.log('CAPEWISE PRODUCTION DEPLOYMENT SMOKE TEST');
   console.log(`Azure API Host:    ${AZURE_API_HOST}`);
   console.log(`Firebase SPA Host: ${FIREBASE_SPA_HOST}`);
+  console.log(
+    `Contract Probes:   ${requireContracts ? 'REQUIRED (fail-closed)' : 'optional (skip when credentials unset)'}`,
+  );
   console.log('====================================================\n');
 
-  // --- 1. Azure App Service API Health Probe ---
-  console.log('--- 1. Azure App Service Health Probe ---');
+  // --- 1. Azure App Service API Health & Readiness Probes ---
+  console.log('--- 1. Azure App Service Health & Readiness Probes ---');
   const healthUrl = `${AZURE_API_HOST}/api/health`;
   const healthRes = await probeWithRetry(healthUrl);
   assert(healthRes.ok, `GET ${healthUrl} returned HTTP 200`, `got HTTP ${healthRes.status}`);
   assert(healthRes.data?.status === 'ok', `Health status is 'ok'`, `got ${JSON.stringify(healthRes.data)}`);
   assert(typeof healthRes.data?.timestamp === 'string', `Health timestamp is valid ISO string`);
   console.log(`    API response time: ${healthRes.durationMs}ms`);
+
+  const readyUrl = `${AZURE_API_HOST}/api/health/ready`;
+  const readyRes = await probeWithRetry(readyUrl);
+  assert(readyRes.ok, `GET ${readyUrl} returned HTTP 200`, `got HTTP ${readyRes.status}`);
+  assert(readyRes.data?.ready === true, `Readiness flag is true`, `got ${JSON.stringify(readyRes.data)}`);
+  assert(
+    readyRes.data?.status === 'ok' || readyRes.data?.status === 'degraded',
+    `Readiness status is 'ok' or 'degraded'`,
+    `got ${JSON.stringify(readyRes.data?.status)}`
+  );
+  assert(typeof readyRes.data?.timestamp === 'string', `Readiness timestamp is valid ISO string`);
+  console.log(`    Readiness response time: ${readyRes.durationMs}ms`);
+
+  // --- 1b. Accessibility Routing & Amenity Catalog Readiness Probe ---
+  console.log('\n--- 1b. Accessibility Routing & Catalog Readiness Probe ---');
+  const accessibilityHealthUrl = `${AZURE_API_HOST}/api/accessibility/health`;
+  const requireAccessibilityRouting = process.env.REQUIRE_ACCESSIBILITY_ROUTING === 'true';
+  const accessibilityHealthRes = await probeWithRetry(accessibilityHealthUrl, {}, 2, 1500);
+  const routingInfo = accessibilityHealthRes.data?.routing;
+  const catalogInfo = accessibilityHealthRes.data?.catalog;
+  console.log(
+    `    Routing: configured=${Boolean(routingInfo?.configured)} healthy=${Boolean(routingInfo?.healthy)} version=${routingInfo?.networkVersion ?? 'unknown'} engine=${routingInfo?.engineVersion ?? 'none'} latencyMs=${routingInfo?.latencyMs ?? 'n/a'}${routingInfo?.reason ? ` reason=${routingInfo.reason}` : ''}`
+  );
+  console.log(
+    `    Catalog: version=${catalogInfo?.version ?? 'unknown'} amenities=${catalogInfo?.amenityCount ?? 0} snapshotLoaded=${Boolean(catalogInfo?.snapshotLoaded)} refreshedAt=${catalogInfo?.refreshedAt ?? 'unknown'}`
+  );
+  assert(
+    Boolean(routingInfo && catalogInfo),
+    `GET ${accessibilityHealthUrl} returned structured routing and catalog readiness metadata`,
+    `got HTTP ${accessibilityHealthRes.status} body=${JSON.stringify(accessibilityHealthRes.data)}`
+  );
+  if (routingInfo?.configured || requireAccessibilityRouting) {
+    assert(
+      accessibilityHealthRes.ok && routingInfo?.healthy === true,
+      `Accessibility routing is healthy when configured/required`,
+      `HTTP ${accessibilityHealthRes.status} reason=${routingInfo?.reason ?? accessibilityHealthRes.error ?? 'unhealthy'}`
+    );
+  } else {
+    assert(
+      accessibilityHealthRes.ok,
+      `GET ${accessibilityHealthUrl} returned HTTP 200 (routing unconfigured fail-closed)`,
+      `got HTTP ${accessibilityHealthRes.status}`
+    );
+  }
 
   // --- 2. Firebase Hosting SPA Probe ---
   console.log('\n--- 2. Firebase Hosting SPA Probe ---');
@@ -223,20 +316,28 @@ async function runSmokeTests() {
     `got ${invalidRadiusRes.data?.code}`
   );
 
+  // Deprecated batch watchlist monitor route must not return HTTP 503
+  const deprecatedBatchUrl = `${AZURE_API_HOST}/api/watchlists/monitor/batch`;
+  const deprecatedBatchRes = await probeWithRetry(
+    deprecatedBatchUrl,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    },
+    2,
+    1000,
+  );
+  assert(
+    deprecatedBatchRes.status === 404,
+    `Deprecated POST /api/watchlists/monitor/batch is removed (HTTP 404, not 503)`,
+    `got HTTP ${deprecatedBatchRes.status}`
+  );
+
   // --- 5. Upstream Connector Contract Probes (BigQuery dryRun & OpenAQ v3 Schema) ---
   console.log('\n--- 5. Upstream Connector Contract Probes ---');
-  const contractSummary = await runConnectorContractProbes();
-  for (const outcome of contractSummary.outcomes) {
-    if (outcome.status === 'skipped') {
-      console.log(`  ○ [SKIP] ${outcome.name} — ${outcome.detail}`);
-    } else {
-      assert(
-        outcome.status === 'passed',
-        `Contract probe ${outcome.name}`,
-        outcome.detail,
-      );
-    }
-  }
+  const contractSummary = await runConnectorContractProbes({ requireContracts });
+  reportConnectorContractOutcomes(contractSummary.outcomes, requireContracts, assert);
 
   console.log('\n====================================================');
   console.log(`SMOKE TEST RESULTS: ${passedTests} / ${totalTests} assertions passed.`);
@@ -247,7 +348,15 @@ async function runSmokeTests() {
   }
 }
 
-runSmokeTests().catch((err) => {
-  console.error('Fatal error executing smoke tests:', err);
-  process.exit(1);
-});
+function isDirectCliRun(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  return import.meta.url === pathToFileURL(resolve(entry)).href;
+}
+
+if (isDirectCliRun()) {
+  runSmokeTests().catch((err) => {
+    console.error('Fatal error executing smoke tests:', err);
+    process.exit(1);
+  });
+}

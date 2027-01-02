@@ -20,6 +20,10 @@
  *   `app.all('/api/proxy', ...)` in `server.ts`. Zero external dependencies.
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Normalized ArcGIS HTTP 200 JSON error envelopes into semantic
+ *     HTTP 4xx/5xx responses with `x-capewise-cache: BYPASS` and
+ *     `X-Capewise-Upstream-Error-Code`, bypassed `ProxyLruCache` on no-cache
+ *     headers and error payloads, and emitted Sentry `captureServerMessage`.
  *   - 2026-12-24: Enforced strict upstream Content-Type media-type allowlist
  *     (application/json, application/geo+json, text/plain, text/csv), rejected
  *     HTML/SVG/XML/other active types with HTTP 415 (or JSON fallback for JSON
@@ -30,6 +34,11 @@
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { lookup as dnsLookup } from 'node:dns/promises';
+import { captureServerMessage } from '../sentry.ts';
+import {
+  classifyArcGisJsonError,
+  shouldBypassProxyCache,
+} from './arcgisErrorClassifier.ts';
 
 export interface CachedProxyEntry {
   contentType: string;
@@ -180,7 +189,8 @@ export type ProxyUrlValidationResult =
 
 export function validateProxyTargetUrl(
   url: string | undefined,
-  allowedDomains: ReadonlySet<string>
+  allowedDomains: ReadonlySet<string>,
+  domainPathPrefixes?: ReadonlyMap<string, readonly string[]>
 ): ProxyUrlValidationResult {
   if (!url) {
     return { ok: false, status: 400, error: 'Missing url parameter' };
@@ -211,6 +221,15 @@ export function validateProxyTargetUrl(
       ok: false,
       status: 403,
       error: `Domain not allowlisted: ${parsedUrl.hostname}`,
+    };
+  }
+
+  const allowedPrefixes = domainPathPrefixes?.get(parsedUrl.hostname);
+  if (allowedPrefixes && !allowedPrefixes.some((prefix) => parsedUrl.pathname.startsWith(prefix))) {
+    return {
+      ok: false,
+      status: 403,
+      error: `Path not allowlisted for domain: ${parsedUrl.hostname}`,
     };
   }
 
@@ -265,6 +284,16 @@ export type ProxyFetchOutcome =
       body: Buffer;
       isContentJson: boolean;
       jsonValid: boolean;
+      cacheBypass?: boolean;
+    }
+  | {
+      kind: 'arcgis_error';
+      httpStatus: number;
+      upstreamErrorCode: string;
+      contentType: string;
+      cacheControl?: string;
+      expires?: string;
+      body: Buffer;
     }
   | {
       kind: 'disallowed_content_type';
@@ -478,10 +507,12 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<globalThis.
 
 export interface CreateProxyHandlersOptions {
   allowedDomains: ReadonlySet<string>;
+  domainPathPrefixes?: ReadonlyMap<string, readonly string[]>;
   cache?: ProxyLruCache;
   coordinator?: SingleFlightProxyCoordinator<ProxyFetchOutcome>;
   lookup?: DnsLookupFn;
   fetchImpl?: FetchFn;
+  captureMessage?: typeof captureServerMessage;
   maxAttempts?: number;
   initialRetryDelayMs?: number;
   attemptTimeoutMs?: number;
@@ -605,6 +636,14 @@ function sendProxyOutcome(
       });
       return;
     }
+    case 'arcgis_error':
+      if (outcome.cacheControl) res.setHeader('cache-control', outcome.cacheControl);
+      if (outcome.expires) res.setHeader('expires', outcome.expires);
+      res.setHeader('content-type', outcome.contentType || 'application/json; charset=utf-8');
+      res.setHeader('x-capewise-cache', 'BYPASS');
+      res.setHeader('X-Capewise-Upstream-Error-Code', outcome.upstreamErrorCode);
+      res.status(outcome.httpStatus).send(outcome.body);
+      return;
     case 'ok': {
       if (outcome.cacheControl) res.setHeader('cache-control', outcome.cacheControl);
       if (outcome.expires) res.setHeader('expires', outcome.expires);
@@ -612,7 +651,7 @@ function sendProxyOutcome(
       if (outcome.isContentJson) {
         if (outcome.jsonValid) {
           if (outcome.contentType) res.setHeader('content-type', outcome.contentType);
-          res.setHeader('x-capewise-cache', 'MISS');
+          res.setHeader('x-capewise-cache', outcome.cacheBypass ? 'BYPASS' : 'MISS');
           res.send(outcome.body);
         } else {
           res.status(200).json({
@@ -656,6 +695,7 @@ function sendProxyOutcome(
 export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyHandlers {
   const {
     allowedDomains,
+    domainPathPrefixes,
     cache = new ProxyLruCache(),
     coordinator = new SingleFlightProxyCoordinator<ProxyFetchOutcome>(
       { kind: 'aborted' },
@@ -663,10 +703,22 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
     ),
     lookup = dnsLookup,
     fetchImpl = fetch,
+    captureMessage = captureServerMessage,
     maxAttempts = 3,
     initialRetryDelayMs = 1000,
     attemptTimeoutMs = 10000,
   } = options;
+
+  const reportMessage = (
+    message: string,
+    tags: Record<string, string>
+  ): void => {
+    try {
+      captureMessage(message, { level: 'warning', tags });
+    } catch {
+      // Telemetry must never break the proxy response path.
+    }
+  };
 
   const executeUpstreamFetch = async (
     url: string,
@@ -824,8 +876,36 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
       if (isContentJson) {
         try {
-          JSON.parse(responseText);
-          if (method === 'GET') {
+          const parsed: unknown = JSON.parse(responseText);
+          const arcgisError = classifyArcGisJsonError(parsed, 'proxy');
+          if (arcgisError) {
+            const safeHost = parsedUrl.hostname.replace(/[\r\n]/g, '');
+            console.warn(
+              `[PROXY] Normalized ArcGIS HTTP 200 error (code=${arcgisError.upstreamCodeLabel}) to HTTP ${arcgisError.httpStatus} for host ${safeHost}`
+            );
+            reportMessage(
+              `Proxy upstream returned HTTP 200 ArcGIS error (${arcgisError.upstreamCodeLabel})`,
+              {
+                route: '/api/proxy',
+                upstreamHost: parsedUrl.hostname,
+                failureKind: 'arcgis_http_200_error',
+                upstreamErrorCode: arcgisError.upstreamCodeLabel,
+                normalizedStatus: String(arcgisError.httpStatus),
+              }
+            );
+            return {
+              kind: 'arcgis_error',
+              httpStatus: arcgisError.httpStatus,
+              upstreamErrorCode: arcgisError.upstreamCodeLabel,
+              contentType: responseContentType || 'application/json; charset=utf-8',
+              cacheControl,
+              expires,
+              body: bodyBuffer,
+            };
+          }
+
+          const cacheBypass = method !== 'GET' || shouldBypassProxyCache(cacheControl, expires);
+          if (!cacheBypass) {
             cache.set(url, {
               contentType: responseContentType,
               body: bodyBuffer,
@@ -841,6 +921,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
             body: bodyBuffer,
             isContentJson: true,
             jsonValid: true,
+            cacheBypass,
           };
         } catch {
           console.warn(`[PROXY] Failed to parse JSON from ${url}. Returning fallback.`);
@@ -897,7 +978,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
       return;
     }
 
-    const validation = validateProxyTargetUrl(url, allowedDomains);
+    const validation = validateProxyTargetUrl(url, allowedDomains, domainPathPrefixes);
     if (!validation.ok) {
       // Let invalid URLs proceed through proxyLimiter and standard 403/400 handling.
       return next();
@@ -953,7 +1034,7 @@ export function createProxyHandlers(options: CreateProxyHandlersOptions): ProxyH
 
     let parsedUrl = locals.proxyParsedUrl;
     if (!parsedUrl) {
-      const validation = validateProxyTargetUrl(url, allowedDomains);
+      const validation = validateProxyTargetUrl(url, allowedDomains, domainPathPrefixes);
       if (validation.ok === false) {
         if (validation.invalidSyntax) {
           console.warn('[PROXY_WARN] Upstream fetch unavailable: Invalid URL', url);

@@ -13,7 +13,7 @@
  *   - Trigger DrawControl polyline mode ('line') and display active route metrics.
  *   - Provide instant-feedback corridor half-width control in meters.
  *   - Display trench length (m & km), homes passed count & per km, and itemized
- *     conflict / clear / unverified status for each registered CoCT layer.
+ *     conflict / clear / truncated / unverified status for each registered CoCT layer.
  *   - Export projected corridor DXF via POST /api/cad/dxf/corridor/preview.
  *   - Render explicit fail-closed advisory wayleave disclaimer.
  *
@@ -37,12 +37,16 @@
  *   Output: draw/rescreen/clear callbacks and projected DXF file download
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added CorridorB2BUpgradeCard showing Team, Enterprise, and
+ *     prepaid credit packs from planCatalog.ts linking to /pilot and /pricing.
+ *   - 2026-12-31: Added 'truncated' warning badge, partial-coverage conflict indicator,
+ *     and minimum-count Homes Passed truncation warning.
  *   - 2026-12-30: Initial implementation using semantic theme tokens from src/index.css.
  *
  * AI AGENT NOTES:
  *   - Use semantic theme tokens exclusively (bg-canvas, bg-elevated, bg-muted,
  *     text-fg-primary, text-fg-secondary, border-border-default, primary-*, state-*).
- *   - Never display an 'unverified' conflict layer as 'clear'.
+ *   - Never display an 'unverified' or 'truncated' conflict layer as 'clear'.
  * ============================================================
  */
 
@@ -69,6 +73,7 @@ import {
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
 import type { DxfCoordinateMode } from '@/services/cad/dxfEnvelopeExporter';
+import { CorridorB2BUpgradeCard } from './CorridorB2BUpgradeCard';
 
 export interface CorridorWayleavePanelProps {
   coordinates: readonly CorridorLngLat[] | null;
@@ -88,23 +93,43 @@ const HALF_WIDTH_PRESETS = [5, 10, 15, 25, 50] as const;
 
 function StatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
   if (layer.status === 'conflict') {
-    return (
+    const conflictBadge = (
       <span className="inline-flex items-center gap-1 rounded-md border border-state-error/30 bg-state-error/10 px-2 py-0.5 text-[11px] font-semibold text-state-error">
         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-        Conflict ({layer.overlapCount})
+        Conflict ({layer.overlapCount}
+        {layer.truncated ? '+' : ''})
+      </span>
+    );
+    if (layer.truncated) {
+      return (
+        <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+          {conflictBadge}
+          <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-state-warning">
+            Partial
+          </span>
+        </div>
+      );
+    }
+    return conflictBadge;
+  }
+  if (layer.status === 'truncated') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning shrink-0">
+        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+        Partial (truncated)
       </span>
     );
   }
   if (layer.status === 'unverified') {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning">
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning shrink-0">
         <HelpCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
         Unverified
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-state-success/30 bg-state-success/10 px-2 py-0.5 text-[11px] font-semibold text-state-success">
+    <span className="inline-flex items-center gap-1 rounded-md border border-state-success/30 bg-state-success/10 px-2 py-0.5 text-[11px] font-semibold text-state-success shrink-0">
       <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
       Clear
     </span>
@@ -364,6 +389,18 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                       {result.homesPassedPerKm?.toFixed(1) ?? '0.0'} / km
                     </div>
                   </>
+                ) : result.homesPassedStatus === 'truncated' && result.homesPassedCount !== null ? (
+                  <>
+                    <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-state-warning">
+                      {result.homesPassedCount.toLocaleString()}+
+                    </div>
+                    <div className="font-mono text-[11px] tabular-nums text-fg-secondary">
+                      &ge; {result.homesPassedPerKm?.toFixed(1) ?? '0.0'} / km
+                    </div>
+                    <div className="text-[10px] font-semibold text-state-warning truncate">
+                      Partial (truncated)
+                    </div>
+                  </>
                 ) : (
                   <>
                     <div className="mt-0.5 text-xs font-semibold text-state-warning">
@@ -398,9 +435,17 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                     <div className="text-[11px] text-fg-secondary truncate">
                       {layer.status === 'unverified'
                         ? layer.errorReason || 'Upstream layer did not respond'
-                        : layer.nearestDistanceMeters !== null
-                          ? `Nearest: ${layer.nearestDistanceMeters} m`
-                          : 'No features in corridor bbox'}
+                        : layer.status === 'truncated'
+                          ? layer.nearestDistanceMeters !== null
+                            ? `Nearest: ${layer.nearestDistanceMeters} m · Partial (truncated)`
+                            : 'Partial (truncated) — record limit reached'
+                          : layer.status === 'conflict' && layer.truncated
+                            ? layer.nearestDistanceMeters !== null
+                              ? `Nearest: ${layer.nearestDistanceMeters} m · Partial coverage`
+                              : 'Partial coverage — minimum count'
+                            : layer.nearestDistanceMeters !== null
+                              ? `Nearest: ${layer.nearestDistanceMeters} m`
+                              : 'No features in corridor bbox'}
                     </div>
                   </div>
                   <StatusBadge layer={layer} />
@@ -451,6 +496,17 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
             </div>
           </div>
         )}
+
+        {/* B2B Workspace & Credit Pack Upgrade Card */}
+        <CorridorB2BUpgradeCard
+          source="map-corridor-panel"
+          corridorName={result?.corridorName ?? null}
+          trenchLengthMeters={result?.geometry.trenchLengthMeters ?? null}
+          conflictCount={
+            result ? result.conflicts.filter((c) => c.status === 'conflict').length : null
+          }
+          variant="compact"
+        />
 
         {/* Fail-Closed Advisory Disclaimer */}
         <p className="rounded-xl border border-border-default bg-muted/50 px-3 py-2 text-[11px] leading-snug text-fg-secondary">

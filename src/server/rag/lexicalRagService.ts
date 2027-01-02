@@ -46,7 +46,7 @@
  * ============================================================
  */
 
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
 import { db as sqlDb } from '../../db/index.ts';
 import {
   isSqlActive,
@@ -59,6 +59,7 @@ import {
 import {
   BYLAW_CLAUSES_CORPUS,
   type BylawClauseRecord,
+  type ClauseVerificationStatus,
   type StatutoryInstrument,
 } from '../../data/bylawClausesCorpus.ts';
 import { scrubObject } from '../middleware/llmPayloadScrubber.ts';
@@ -85,6 +86,9 @@ export interface RankedBylawClause {
   zoningTags: string[];
   excerpt: string;
   sourceUrl: string;
+  effectiveDate: string;
+  amendmentSource: string;
+  verificationStatus: ClauseVerificationStatus;
   score: number;
 }
 
@@ -112,9 +116,14 @@ export interface LexicalRagResponse {
   latencyMs: number;
 }
 
+export type SqlQueryExecutor = (query: SQL) => Promise<{ rows?: unknown[] }>;
+
 export interface LexicalRagDeps {
   firestoreDb?: any;
   checkSqlActive?: () => Promise<boolean>;
+  queryClausesFromSql?: (input: LexicalRagQuery) => Promise<RankedBylawClause[] | null>;
+  executeSql?: SqlQueryExecutor;
+  hasPgTrgm?: () => Promise<boolean>;
   searchWorkspace?: (
     params: WorkspaceSearchParams,
     firestoreDb: any,
@@ -123,10 +132,12 @@ export interface LexicalRagDeps {
   corpus?: readonly BylawClauseRecord[];
 }
 
-const KNOWN_ZONING_RE =
-  /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi;
+export const KNOWN_ZONING_RE =
+  /\b(SR1|SR2|GR1|GR2|GR3|GR4|GR5|GR6|LB1|LB2|GB1|GB2|GB3|GB4|GB5|GB6|GB7|MU1|MU2|MU3|CO1|CO2|GI1|GI2|TR1|TR2|OS1|OS2|AG)\b/gi;
 
-const SECTION_REF_RE = /\b(?:section|sec\.?|s\.?|item)\s*(\d+(?:\([a-z0-9]+\))?(?:-\d+)?)\b/gi;
+const SECTION_REF_RE = /\b(section|sec\.?|s\.?|item)\s*(\d+(?:\([a-z0-9]+\))?(?:-\d+)?)\b/gi;
+
+const STATUTORY_STOP_TOKENS = new Set(['item', 'items', 'section', 'sections', 'clause', 'clauses']);
 
 const EXTRA_WORKSPACE_PII_KEYS = [
   'userEmail',
@@ -182,7 +193,9 @@ function extractSectionTokens(sectionRef?: string, queryText?: string): string[]
   const out = new Set<string>();
   const combined = `${sectionRef ?? ''} ${queryText ?? ''}`;
   for (const match of combined.matchAll(SECTION_REF_RE)) {
-    out.add(match[1].toLowerCase());
+    const rawPrefix = match[1].toLowerCase();
+    const prefix = rawPrefix.startsWith('item') ? 'item' : 'section';
+    out.add(`${prefix} ${match[2].toLowerCase()}`);
   }
   return Array.from(out);
 }
@@ -192,7 +205,14 @@ function tokenize(text: string): string[] {
     .toLowerCase()
     .replace(/[^a-z0-9\s-]/g, ' ')
     .split(/\s+/)
-    .filter((token) => token.length >= 2);
+    .filter((token) => token.length >= 2 && !STATUTORY_STOP_TOKENS.has(token));
+}
+
+function normalizeVerificationStatus(value: unknown): ClauseVerificationStatus {
+  if (value === 'verified' || value === 'unverified' || value === 'superseded') {
+    return value;
+  }
+  return 'unverified';
 }
 
 function buildTrigrams(text: string): Set<string> {
@@ -274,7 +294,7 @@ export function rankClausesInMemory(
       }
     }
 
-    // Exact section reference boost (e.g. "Section 99", "Section 42", "Item 21")
+    // Exact section reference boost (e.g. "Section 99", "Section 42", "Item 21", "Item 50")
     let sectionBoost = 0;
     if (normSectionRef && sectionLower.includes(normSectionRef)) {
       sectionBoost = 1.2;
@@ -285,6 +305,8 @@ export function rankClausesInMemory(
           sectionBoost = Math.max(sectionBoost, 1.1);
         } else if (baseSec && sectionLower.includes(baseSec)) {
           sectionBoost = Math.max(sectionBoost, 0.85);
+        } else if (keywordBag.some((k) => k === sec || k === baseSec)) {
+          sectionBoost = Math.max(sectionBoost, 1.0);
         }
       }
     }
@@ -299,6 +321,9 @@ export function rankClausesInMemory(
         zoningTags: [...clause.zoningTags],
         excerpt: clause.excerpt,
         sourceUrl: clause.sourceUrl,
+        effectiveDate: clause.effectiveDate,
+        amendmentSource: clause.amendmentSource,
+        verificationStatus: clause.verificationStatus,
         score: totalScore,
       });
     }
@@ -309,13 +334,63 @@ export function rankClausesInMemory(
     .slice(0, safeLimit);
 }
 
-async function queryClausesFromPostgres(
-  input: LexicalRagQuery
+let cachedPgTrgmInstalled: boolean | null = null;
+
+export function resetPgTrgmCacheForTests(): void {
+  cachedPgTrgmInstalled = null;
+}
+
+/**
+ * Checks whether PostgreSQL's `pg_trgm` extension is already installed.
+ * Never attempts `CREATE EXTENSION` and requires zero superuser privileges.
+ */
+export async function detectPgTrgmInstalled(
+  executeSql: SqlQueryExecutor = (q) => sqlDb.execute(q) as Promise<{ rows?: unknown[] }>
+): Promise<boolean> {
+  if (cachedPgTrgmInstalled !== null) {
+    return cachedPgTrgmInstalled;
+  }
+  try {
+    const res = await executeSql(
+      sql`SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm') AS installed`
+    );
+    const firstRow = (res.rows ?? [])[0] as Record<string, unknown> | undefined;
+    const installed = Boolean(firstRow?.installed);
+    cachedPgTrgmInstalled = installed;
+    return installed;
+  } catch {
+    return false;
+  }
+}
+
+function mapPgClauseRow(row: Record<string, unknown>): RankedBylawClause {
+  return {
+    clauseCode: String(row.clauseCode ?? ''),
+    instrument: String(row.instrument ?? 'DMS 2015') as StatutoryInstrument,
+    sectionNumber: String(row.sectionNumber ?? ''),
+    title: String(row.title ?? ''),
+    zoningTags: Array.isArray(row.zoningTags) ? row.zoningTags.map(String) : [],
+    excerpt: String(row.excerpt ?? ''),
+    sourceUrl: String(row.sourceUrl ?? ''),
+    effectiveDate: String(row.effectiveDate ?? ''),
+    amendmentSource: String(row.amendmentSource ?? ''),
+    verificationStatus: normalizeVerificationStatus(row.verificationStatus),
+    score: Number(row.score ?? 0),
+  };
+}
+
+export async function queryClausesFromPostgres(
+  input: LexicalRagQuery,
+  deps: {
+    executeSql?: SqlQueryExecutor;
+    hasPgTrgm?: () => Promise<boolean>;
+  } = {}
 ): Promise<RankedBylawClause[] | null> {
   const safeLimit = Math.min(Math.max(1, Math.floor(input.limit ?? 6)), 20);
   const queryText = (input.query || '').trim().slice(0, 500);
   const zoningCodes = normalizeZoningCodes(input.zoningCodes, queryText);
   const sectionRef = (input.sectionRef || '').trim().slice(0, 80);
+  const execute = deps.executeSql ?? ((q: SQL) => sqlDb.execute(q) as Promise<{ rows?: unknown[] }>);
 
   try {
     const zoningArraySql =
@@ -323,7 +398,7 @@ async function queryClausesFromPostgres(
         ? sql`ARRAY[${sql.join(zoningCodes.map((z) => sql`${z}`), sql`, `)}]::text[]`
         : sql`ARRAY[]::text[]`;
 
-    const result = await sqlDb.execute(sql`
+    const result = await execute(sql`
       SELECT
         bc.clause_key AS "clauseCode",
         bc.instrument AS instrument,
@@ -332,6 +407,9 @@ async function queryClausesFromPostgres(
         bc.zoning_tags AS "zoningTags",
         bc.excerpt AS excerpt,
         bc.source_url AS "sourceUrl",
+        to_char(bc.effective_date, 'YYYY-MM-DD') AS "effectiveDate",
+        bc.amendment_source AS "amendmentSource",
+        bc.verification_status AS "verificationStatus",
         (
           CASE
             WHEN ${queryText} <> '' THEN
@@ -357,21 +435,90 @@ async function queryClausesFromPostgres(
       LIMIT ${safeLimit}
     `);
 
-    const rows = (result.rows ?? []) as Array<Record<string, unknown>>;
-    if (rows.length === 0) {
-      return null;
+    const primaryClauses = ((result.rows ?? []) as Array<Record<string, unknown>>).map(mapPgClauseRow);
+    const mergedByCode = new Map<string, RankedBylawClause>();
+    for (const clause of primaryClauses) {
+      mergedByCode.set(clause.clauseCode, clause);
     }
 
-    return rows.map((row) => ({
-      clauseCode: String(row.clauseCode ?? ''),
-      instrument: String(row.instrument ?? 'DMS 2015') as StatutoryInstrument,
-      sectionNumber: String(row.sectionNumber ?? ''),
-      title: String(row.title ?? ''),
-      zoningTags: Array.isArray(row.zoningTags) ? row.zoningTags.map(String) : [],
-      excerpt: String(row.excerpt ?? ''),
-      sourceUrl: String(row.sourceUrl ?? ''),
-      score: Number(row.score ?? 0),
-    }));
+    // Trigram similarity fallback when FTS returns fewer than `safeLimit` clauses
+    // (handles misspellings and partial section queries) — strictly gated on pg_trgm availability.
+    if (mergedByCode.size < safeLimit && (queryText.length >= 3 || sectionRef.length >= 2)) {
+      const trgmInstalled = deps.hasPgTrgm
+        ? await deps.hasPgTrgm()
+        : await detectPgTrgmInstalled(execute);
+
+      if (trgmInstalled) {
+        const trgmQuery = queryText || sectionRef;
+        const trgmResult = await execute(sql`
+          SELECT
+            bc.clause_key AS "clauseCode",
+            bc.instrument AS instrument,
+            bc.section_number AS "sectionNumber",
+            bc.title AS title,
+            bc.zoning_tags AS "zoningTags",
+            bc.excerpt AS excerpt,
+            bc.source_url AS "sourceUrl",
+            to_char(bc.effective_date, 'YYYY-MM-DD') AS "effectiveDate",
+            bc.amendment_source AS "amendmentSource",
+            bc.verification_status AS "verificationStatus",
+            (
+              greatest(
+                similarity(bc.title, ${trgmQuery}),
+                similarity(bc.section_number, ${trgmQuery}),
+                word_similarity(${trgmQuery}, bc.title),
+                word_similarity(${trgmQuery}, bc.section_number)
+              ) * 0.5
+              + CASE
+                  WHEN ${zoningCodes.length > 0} AND bc.zoning_tags && ${zoningArraySql} THEN
+                    CASE WHEN array_length(bc.zoning_tags, 1) <= 7 THEN 0.9 ELSE 0.35 END
+                  ELSE 0
+                END
+              + CASE
+                  WHEN ${sectionRef} <> '' AND (
+                    bc.section_number % ${sectionRef}
+                    OR lower(bc.section_number) LIKE '%' || lower(${sectionRef}) || '%'
+                  ) THEN 1.0
+                  ELSE 0
+                END
+            )::double precision AS score
+          FROM rag.bylaw_clauses bc
+          WHERE
+            bc.title % ${trgmQuery}
+            OR bc.section_number % ${trgmQuery}
+            OR ${trgmQuery} <% bc.title
+            OR ${trgmQuery} <% bc.section_number
+            OR (${sectionRef} <> '' AND bc.section_number % ${sectionRef})
+          ORDER BY score DESC, bc.clause_key ASC
+          LIMIT ${safeLimit}
+        `);
+
+        for (const row of (trgmResult.rows ?? []) as Array<Record<string, unknown>>) {
+          const candidate = mapPgClauseRow(row);
+          const existing = mergedByCode.get(candidate.clauseCode);
+          if (!existing || candidate.score > existing.score) {
+            mergedByCode.set(candidate.clauseCode, candidate);
+          }
+        }
+      }
+    }
+
+    if (mergedByCode.size > 0) {
+      return Array.from(mergedByCode.values())
+        .sort((a, b) => b.score - a.score || a.clauseCode.localeCompare(b.clauseCode))
+        .slice(0, safeLimit);
+    }
+
+    // Check whether rag.bylaw_clauses is seeded. If seeded, return [] (no silent fallback);
+    // if unseeded (0 rows), return null so callers degrade to the in-memory corpus.
+    const seededCheck = await execute(sql`SELECT 1 AS has_rows FROM rag.bylaw_clauses LIMIT 1`);
+    const hasSeededRows = ((seededCheck.rows ?? []) as unknown[]).length > 0;
+    if (hasSeededRows) {
+      return [];
+    }
+
+    console.warn('[RAG-SQL-WARN] rag.bylaw_clauses is empty; run `npm run seed:rag` to seed PostgreSQL.');
+    return null;
   } catch (err) {
     console.warn('[RAG-SQL-WARN] Falling back to in-memory bylaw corpus:', err instanceof Error ? err.message : err);
     return null;
@@ -418,11 +565,29 @@ export function formatGroundingExcerpts(
 ): string {
   const sections: string[] = [];
 
+  const formatClauseLine = (c: RankedBylawClause): string => {
+    const metaParts: string[] = [c.clauseCode];
+    if (c.effectiveDate) metaParts.push(`effective ${c.effectiveDate}`);
+    if (c.amendmentSource) metaParts.push(c.amendmentSource);
+    if (c.verificationStatus !== 'verified') metaParts.push(`status: ${c.verificationStatus}`);
+    return `- [${c.instrument} ${c.sectionNumber} | ${metaParts.join(' | ')}] ${c.title}: ${c.excerpt}`;
+  };
+
   if (clauses.length > 0) {
-    const clauseLines = clauses.map(
-      (c) => `- [${c.instrument} ${c.sectionNumber} | ${c.clauseCode}] ${c.title}: ${c.excerpt}`
-    );
-    sections.push(`VERIFIED STATUTORY CLAUSE EXCERPTS (cite exact section numbers):\n${clauseLines.join('\n')}`);
+    const verifiedClauses = clauses.filter((c) => c.verificationStatus === 'verified');
+    const otherClauses = clauses.filter((c) => c.verificationStatus !== 'verified');
+
+    if (verifiedClauses.length > 0) {
+      sections.push(
+        `VERIFIED STATUTORY CLAUSE EXCERPTS (cite exact section numbers):\n${verifiedClauses.map(formatClauseLine).join('\n')}`
+      );
+    }
+
+    if (otherClauses.length > 0) {
+      sections.push(
+        `STATUTORY CLAUSE EXCERPTS (confirm against latest CoCT gazette before relying on status):\n${otherClauses.map(formatClauseLine).join('\n')}`
+      );
+    }
   }
 
   if (workspaceRecords.length > 0) {
@@ -456,34 +621,46 @@ export async function retrieveBylawsAndNotes(
   const sqlReady = await sqlActiveFn();
   let backend: 'postgres' | 'firestore-fallback' = sqlReady ? 'postgres' : 'firestore-fallback';
 
-  let clauses: RankedBylawClause[] = [];
-  if (includeBylaws) {
-    if (sqlReady) {
-      const pgClauses = await queryClausesFromPostgres({ ...input, limit });
-      if (pgClauses && pgClauses.length > 0) {
-        clauses = pgClauses;
-      } else {
-        clauses = rankClausesInMemory({ ...input, limit }, deps.corpus);
-      }
-    } else {
-      clauses = rankClausesInMemory({ ...input, limit }, deps.corpus);
-    }
-  }
+  const queryClausesFn =
+    deps.queryClausesFromSql ??
+    ((q: LexicalRagQuery) =>
+      queryClausesFromPostgres(q, {
+        executeSql: deps.executeSql,
+        hasPgTrgm: deps.hasPgTrgm,
+      }));
+  const clausesPromise: Promise<RankedBylawClause[]> = includeBylaws
+    ? sqlReady
+      ? queryClausesFn({ ...input, limit }).then((pgClauses) =>
+          pgClauses !== null
+            ? pgClauses
+            : rankClausesInMemory({ ...input, limit }, deps.corpus)
+        )
+      : Promise.resolve(rankClausesInMemory({ ...input, limit }, deps.corpus))
+    : Promise.resolve([]);
+
+  const wsSearchFn = deps.searchWorkspace ?? searchWorkspaceRecords;
+  const workspacePromise: Promise<{
+    records: WorkspaceRecordHit[];
+    backend: 'postgres' | 'firestore-fallback';
+  } | null> = includeWorkspaceNotes
+    ? wsSearchFn(
+        {
+          query: input.query,
+          propertyId: input.erfNumber,
+          center: validCenter,
+          radiusMeters: input.radiusMeters,
+          limit,
+          sqlActive: sqlReady,
+        },
+        deps.firestoreDb,
+        scope
+      )
+    : Promise.resolve(null);
+
+  const [clauses, wsResult] = await Promise.all([clausesPromise, workspacePromise]);
 
   let workspaceRecords: ScrubbedWorkspaceHit[] = [];
-  if (includeWorkspaceNotes) {
-    const wsSearchFn = deps.searchWorkspace ?? searchWorkspaceRecords;
-    const wsResult = await wsSearchFn(
-      {
-        query: input.query,
-        propertyId: input.erfNumber,
-        center: validCenter,
-        radiusMeters: input.radiusMeters,
-        limit,
-      },
-      deps.firestoreDb,
-      scope
-    );
+  if (wsResult) {
     backend = wsResult.backend;
     workspaceRecords = wsResult.records.map(scrubWorkspaceRecordForLlm);
   }
@@ -505,11 +682,18 @@ export async function retrieveBylawsAndNotes(
  * when SQL is active. Safe to invoke on startup or via maintenance script.
  */
 export async function seedBylawClausesToSql(
-  corpus: readonly BylawClauseRecord[] = BYLAW_CLAUSES_CORPUS
+  corpus: readonly BylawClauseRecord[] = BYLAW_CLAUSES_CORPUS,
+  deps: {
+    checkSqlActive?: () => Promise<boolean>;
+    executeSql?: (query: SQL) => Promise<unknown>;
+  } = {}
 ): Promise<{ seeded: number; skipped: boolean }> {
-  if (!(await isSqlActive())) {
+  const checkActive = deps.checkSqlActive ?? isSqlActive;
+  if (!(await checkActive())) {
     return { seeded: 0, skipped: true };
   }
+
+  const execute = deps.executeSql ?? ((q: SQL) => sqlDb.execute(q));
 
   let seeded = 0;
   for (const clause of corpus) {
@@ -522,10 +706,11 @@ export async function seedBylawClausesToSql(
         ? sql`ARRAY[${sql.join(clause.keywords.map((k) => sql`${k}`), sql`, `)}]::text[]`
         : sql`ARRAY[]::text[]`;
 
-    await sqlDb.execute(sql`
+    await execute(sql`
       INSERT INTO rag.bylaw_clauses (
         clause_key, instrument, section_number, title,
-        zoning_tags, keywords, excerpt, source_url, effective_date
+        zoning_tags, keywords, excerpt, source_url,
+        effective_date, amendment_source, verification_status
       ) VALUES (
         ${clause.clauseCode},
         ${clause.instrument},
@@ -535,7 +720,9 @@ export async function seedBylawClausesToSql(
         ${keywordsArraySql},
         ${clause.excerpt},
         ${clause.sourceUrl},
-        ${clause.effectiveDate}::date
+        ${clause.effectiveDate}::date,
+        ${clause.amendmentSource},
+        ${clause.verificationStatus}
       )
       ON CONFLICT (clause_key) DO UPDATE SET
         instrument = EXCLUDED.instrument,
@@ -546,6 +733,8 @@ export async function seedBylawClausesToSql(
         excerpt = EXCLUDED.excerpt,
         source_url = EXCLUDED.source_url,
         effective_date = EXCLUDED.effective_date,
+        amendment_source = EXCLUDED.amendment_source,
+        verification_status = EXCLUDED.verification_status,
         updated_at = NOW()
     `);
     seeded += 1;

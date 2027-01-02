@@ -31,6 +31,7 @@
  *   Output: assertions on DOM visibility, alert content, form inputs, and checkout payload
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Dynamically import CommercialSnapshotCheckoutModal after JSDOM globals are installed so @radix-ui/utils canUseDOM evaluates true.
  *   - 2026-12-26: Created unit test suite covering checkout error recovery, profile-specific
  *     acknowledgement copy, and cancelUrl profile round-trip.
  * ============================================================
@@ -40,10 +41,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import React, { act } from 'react';
 import { JSDOM } from 'jsdom';
-import {
-  CommercialSnapshotCheckoutModal,
-  getDossierAcknowledgementCopy,
-} from '@/components/commercial/CommercialSnapshotCheckoutModal';
+import type { CommercialSnapshotCheckoutModalProps } from '@/components/commercial/CommercialSnapshotCheckoutModal';
 import { PortalContainerProvider } from '@/contexts/PortalContainerContext';
 
 interface ModalTestContext {
@@ -52,7 +50,7 @@ interface ModalTestContext {
 }
 
 async function withCheckoutModal(
-  props: Partial<React.ComponentProps<typeof CommercialSnapshotCheckoutModal>>,
+  props: Partial<CommercialSnapshotCheckoutModalProps>,
   fetchImpl: typeof fetch,
   fn: (ctx: ModalTestContext) => Promise<void>,
   options?: { wrapInPublicEditorialPortal?: boolean }
@@ -107,7 +105,10 @@ async function withCheckoutModal(
   g.IS_REACT_ACT_ENVIRONMENT = true;
   g.fetch = fetchImpl;
 
-  const { createRoot } = await import('react-dom/client');
+  const [{ createRoot }, { CommercialSnapshotCheckoutModal }] = await Promise.all([
+    import('react-dom/client'),
+    import('@/components/commercial/CommercialSnapshotCheckoutModal'),
+  ]);
   const container = dom.window.document.getElementById('root')!;
   const root = createRoot(container);
 
@@ -389,6 +390,9 @@ describe('CommercialSnapshotCheckoutModal', () => {
       const label = rootNode.querySelector('label[for="checkout-acknowledge"]') as HTMLLabelElement;
       assert.ok(checkbox && label);
 
+      const { getDossierAcknowledgementCopy } = await import(
+        '@/components/commercial/CommercialSnapshotCheckoutModal'
+      );
       const tier1Expected = getDossierAcknowledgementCopy('TIER_1_FACTUAL');
       assert.strictEqual(label.textContent?.trim(), tier1Expected);
       assert.strictEqual(checkbox.getAttribute('aria-label'), tier1Expected);
@@ -666,5 +670,77 @@ describe('CommercialSnapshotCheckoutModal', () => {
       assert.strictEqual(parsed.searchParams.get('suburb'), 'Sea Point');
       assert.strictEqual(parsed.searchParams.get('source'), 'commercial_checkout');
     });
+  });
+
+  it('displays R251 upgrade delta price and prior-purchase credit badge without sending priorPaidAmountZar to server', async () => {
+    let capturedCheckoutBody: Record<string, unknown> | null = null;
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/api/commercial/lookup/erf')) {
+        return new Response(
+          JSON.stringify({
+            erfNumber: '1029',
+            suburb: 'Sea Point',
+            sg26Code: 'C01600070000102900000',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('/api/commercial/checkout/snapshot')) {
+        capturedCheckoutBody = JSON.parse(String(init?.body || '{}'));
+        return new Response(
+          JSON.stringify({
+            sessionId: 'sess_upgrade_demo',
+            checkoutUrl: 'http://localhost/commercial/success?session_id=sess_upgrade_demo',
+            amountZar: 251,
+            profile: 'TIER_2_FEASIBILITY',
+            isUpgrade: true,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      return new Response('{}', { status: 404 });
+    }) as typeof fetch;
+
+    await withCheckoutModal(
+      {
+        erfNumber: '1029',
+        suburb: 'Sea Point',
+        sg26: 'C01600070000102900000',
+        initialProfile: 'TIER_2_FEASIBILITY',
+        upgradeCreditZar: 199,
+        user: { email: 'buyer@example.com' },
+      },
+      mockFetch,
+      async ({ rootNode }) => {
+        const badge = rootNode.querySelector('[data-testid="checkout-upgrade-credit-badge"]');
+        assert.ok(badge, 'must render prior-purchase credit badge');
+        assert.match(badge.textContent || '', /-R199/);
+        assert.match(badge.textContent || '', /R251/);
+
+        const footerPrice = rootNode.querySelector('[data-testid="checkout-selected-tier-price"]');
+        assert.ok(footerPrice, 'must render sticky footer price');
+        assert.match(footerPrice.textContent || '', /R251/);
+
+        const ackCheckbox = rootNode.querySelector('#checkout-acknowledge') as HTMLInputElement;
+        await act(async () => {
+          ackCheckbox.click();
+        });
+
+        const submitBtn = findButtonByText(rootNode, 'Create Checkout Session')!;
+        await act(async () => {
+          submitBtn.click();
+        });
+
+        assert.ok(capturedCheckoutBody, 'checkout session request must be sent');
+        assert.strictEqual(capturedCheckoutBody.profile, 'TIER_2_FEASIBILITY');
+        assert.strictEqual(
+          'priorPaidAmountZar' in capturedCheckoutBody,
+          false,
+          'client must never send priorPaidAmountZar to the server'
+        );
+      }
+    );
   });
 });

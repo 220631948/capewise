@@ -40,8 +40,8 @@
 export interface OGCServiceInfo {
   type: 'WMS' | 'WMTS' | 'VectorTile' | 'RasterTile';
   layers?: string[];
-  mapLibreSource: any;
-  mapLibreLayer?: any;
+  mapLibreSource: Record<string, unknown>;
+  mapLibreLayer?: Record<string, unknown>;
 }
 
 export async function detectOGCService(url: string): Promise<OGCServiceInfo | null> {
@@ -126,7 +126,8 @@ export async function detectOGCService(url: string): Promise<OGCServiceInfo | nu
     }
 
     return null;
-  } catch (err: any) {
-    throw new Error('Service detection failed or timed out: ' + err.message, { cause: err });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    throw new Error('Service detection failed or timed out: ' + message, { cause: err });
   }
 }

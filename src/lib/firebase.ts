@@ -53,15 +53,41 @@
  *     multi-persistence array silently dropped sign-in writes (empty
  *     firebaseLocalStorageDb after reload), logging users out on refresh.
  *   - 2026-09-07: Updated defaultProfileFor defaultZoom from 11 to 14 for cadastral resolution.
+ *   - 2026-12-30: Wired reauthenticateWithCredential, updatePassword, and multiFactor
+ *     helpers for self-serve password rotation, MFA enrollment/removal, and
+ *     re-authenticated account deletion.
  *   - 2026-12-24: Removed dead exports, unused __FIREBASE_AUTH_SINGLETON__ global,
  *     dead-only SDK imports, and restricted internal-only symbols to module-private scope.
+ *   - 2026-12-31: Locked incremental Google Meet consent to the active Firebase user
+ *     via per-request provider with login_hint, reauthenticateWithPopup/linkWithPopup,
+ *     UID verification, and cached token invalidation on UID transitions.
  *
  * AI AGENT NOTES:
  *   - Super-admin status is derived from a hardcoded email allow-list
  * ============================================================
  */
 import { initializeApp, getApps, getApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, inMemoryPersistence, browserPopupRedirectResolver, GoogleAuthProvider, signInWithPopup, signOut, connectAuthEmulator, type User } from 'firebase/auth';
+import {
+  initializeAuth,
+  browserLocalPersistence,
+  inMemoryPersistence,
+  browserPopupRedirectResolver,
+  GoogleAuthProvider,
+  EmailAuthProvider,
+  signInWithPopup,
+  reauthenticateWithPopup,
+  linkWithPopup,
+  signOut,
+  connectAuthEmulator,
+  reauthenticateWithCredential,
+  updatePassword,
+  multiFactor,
+  TotpMultiFactorGenerator,
+  type PopupRedirectResolver,
+  type User,
+  type MultiFactorInfo,
+  type TotpSecret,
+} from 'firebase/auth';
 import { initializeFirestore, getFirestore, doc, serverTimestamp, type Firestore, memoryLocalCache, connectFirestoreEmulator } from 'firebase/firestore';
 import { getStorage, connectStorageEmulator } from 'firebase/storage';
 import { setDoc } from '@/lib/safeFirestore';
@@ -177,22 +203,37 @@ googleProvider.setCustomParameters({
   prompt: 'select_account',
 });
 
-// Dedicated Meet-only incremental consent provider invoked only when the user
-// explicitly starts a Google Meet room creation flow.
-const googleMeetProvider = new GoogleAuthProvider();
-googleMeetProvider.addScope('profile');
-googleMeetProvider.addScope('email');
-googleMeetProvider.addScope(GOOGLE_MEET_SPACE_SCOPE);
-googleMeetProvider.setCustomParameters({
-  prompt: 'select_account consent',
-  include_granted_scopes: 'false',
-});
+// Build a per-request Meet-only incremental consent provider locked to the
+// active user's email (when available) so Meet authorization never prompts
+// mid-session account switching.
+export function createGoogleMeetProvider(email?: string | null): GoogleAuthProvider {
+  const provider = new GoogleAuthProvider();
+  provider.addScope('profile');
+  provider.addScope('email');
+  provider.addScope(GOOGLE_MEET_SPACE_SCOPE);
+
+  const customParameters: Record<string, string> = {
+    prompt: 'consent',
+    include_granted_scopes: 'false',
+  };
+  const normalizedEmail = typeof email === 'string' ? email.trim() : '';
+  if (normalizedEmail) {
+    customParameters.login_hint = normalizedEmail;
+  }
+  provider.setCustomParameters(customParameters);
+  return provider;
+}
 
 let cachedGoogleAccessToken: string | null = null;
 let cachedFirebaseIdToken: string | null = null;
+let cachedFirebaseUid: string | null = null;
 
 export function getCachedGoogleAccessToken() {
   return cachedGoogleAccessToken;
+}
+
+export function clearCachedGoogleAccessToken(): void {
+  cachedGoogleAccessToken = null;
 }
 
 export function getCurrentIdToken(): string | null {
@@ -202,6 +243,11 @@ export function getCurrentIdToken(): string | null {
 if (isBrowser) {
   try {
     auth.onIdTokenChanged(async (user) => {
+      const nextUid = user?.uid ?? null;
+      if (cachedFirebaseUid && cachedFirebaseUid !== nextUid) {
+        cachedGoogleAccessToken = null;
+      }
+      cachedFirebaseUid = nextUid;
       if (user) {
         try {
           cachedFirebaseIdToken = await user.getIdToken();
@@ -307,10 +353,62 @@ export function signInWithGoogle() {
   });
 }
 
-export async function requestGoogleMeetAccess(): Promise<string | null> {
-  const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
-  const result = await signInWithPopup(auth, googleMeetProvider, resolver);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
+export interface RequestGoogleMeetAccessDeps {
+  currentUser?: User | null;
+  reauthenticate?: typeof reauthenticateWithPopup;
+  link?: typeof linkWithPopup;
+  credentialFromResult?: typeof GoogleAuthProvider.credentialFromResult;
+  resolver?: PopupRedirectResolver;
+  buildProvider?: (email?: string | null) => GoogleAuthProvider;
+}
+
+function createAuthError(code: string, message: string): Error & { code: string } {
+  const err = new Error(message) as Error & { code: string };
+  err.code = code;
+  return err;
+}
+
+export async function requestGoogleMeetAccess(
+  deps?: RequestGoogleMeetAccessDeps
+): Promise<string | null> {
+  const activeUser = deps && 'currentUser' in deps ? deps.currentUser : auth.currentUser;
+  if (!activeUser) {
+    throw createAuthError(
+      'auth/no-current-user',
+      'You must be signed in before authorizing Google Meet access.'
+    );
+  }
+
+  const startingUid = activeUser.uid;
+  const buildProvider = deps?.buildProvider ?? createGoogleMeetProvider;
+  const meetProvider = buildProvider(activeUser.email);
+  const resolver =
+    deps && 'resolver' in deps
+      ? deps.resolver
+      : isBrowser
+        ? browserPopupRedirectResolver
+        : undefined;
+
+  const hasGoogleProvider =
+    Array.isArray(activeUser.providerData) &&
+    activeUser.providerData.some((info) => info?.providerId === GoogleAuthProvider.PROVIDER_ID);
+
+  const reauthFn = deps?.reauthenticate ?? reauthenticateWithPopup;
+  const linkFn = deps?.link ?? linkWithPopup;
+
+  const result = hasGoogleProvider
+    ? await reauthFn(activeUser, meetProvider, resolver)
+    : await linkFn(activeUser, meetProvider, resolver);
+
+  if (!result?.user || result.user.uid !== startingUid) {
+    throw createAuthError(
+      'auth/user-mismatch',
+      'Google Meet authorization returned a different account than your signed-in session. Please authorize with your signed-in Google account.'
+    );
+  }
+
+  const extractCredential = deps?.credentialFromResult ?? GoogleAuthProvider.credentialFromResult;
+  const credential = extractCredential(result);
   cachedGoogleAccessToken = credential?.accessToken ?? null;
   return cachedGoogleAccessToken;
 }
@@ -347,6 +445,161 @@ export async function signOutUser(tokenOverride?: string | null) {
     // Best-effort revocation must never block Firebase sign-out.
   }
   await signOut(auth);
+}
+
+export { reauthenticateWithCredential, updatePassword, multiFactor };
+
+export type EnrolledMfaFactor = {
+  uid: string;
+  factorId: string;
+  displayName: string | null;
+  enrollmentTime: string | null;
+};
+
+export type TotpEnrollmentChallenge = {
+  secret: TotpSecret;
+  secretKey: string;
+  qrCodeUrl: string;
+};
+
+export class MfaUnavailableError extends Error {
+  readonly code = 'MFA_UNAVAILABLE';
+  constructor(message = 'Multi-factor authentication is not enabled for this environment.') {
+    super(message);
+    this.name = 'MfaUnavailableError';
+  }
+}
+
+const MFA_UNAVAILABLE_CODES = new Set([
+  'auth/operation-not-allowed',
+  'auth/admin-restricted-operation',
+  'auth/unsupported-first-factor',
+  'auth/unverified-email',
+  'auth/internal-error',
+]);
+
+export function getUserAuthProviders(user: Pick<User, 'providerData'> | null | undefined): string[] {
+  if (!user || !Array.isArray(user.providerData)) {
+    return [];
+  }
+  return user.providerData
+    .map((entry) => entry?.providerId)
+    .filter((id): id is string => typeof id === 'string' && id.length > 0);
+}
+
+export function isPasswordAuthUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(EmailAuthProvider.PROVIDER_ID);
+}
+
+export function isGoogleOnlyUser(user: Pick<User, 'providerData'> | null | undefined): boolean {
+  const providerIds = new Set(getUserAuthProviders(user));
+  return providerIds.has(GoogleAuthProvider.PROVIDER_ID) && !providerIds.has(EmailAuthProvider.PROVIDER_ID);
+}
+
+export async function reauthenticateCurrentUser(
+  user: User,
+  options: { currentPassword?: string } = {},
+): Promise<string> {
+  if (isPasswordAuthUser(user)) {
+    const email = user.email?.trim();
+    if (!email) {
+      throw new Error('Your account does not have an email address for password verification.');
+    }
+    const password = options.currentPassword ?? '';
+    if (!password) {
+      throw new Error('Enter your current password to verify your identity.');
+    }
+    const credential = EmailAuthProvider.credential(email, password);
+    await reauthenticateWithCredential(user, credential);
+  } else {
+    const resolver = isBrowser ? browserPopupRedirectResolver : undefined;
+    await reauthenticateWithPopup(user, googleProvider, resolver);
+  }
+
+  const freshToken = await user.getIdToken(true);
+  cachedFirebaseIdToken = freshToken;
+  return freshToken;
+}
+
+export async function changeCurrentUserPassword(
+  user: User,
+  currentPassword: string,
+  newPassword: string,
+): Promise<void> {
+  if (!isPasswordAuthUser(user)) {
+    throw new Error('Password changes are managed by your sign-in provider.');
+  }
+  await reauthenticateCurrentUser(user, { currentPassword });
+  await updatePassword(user, newPassword);
+}
+
+export function getEnrolledMfaFactors(user: User | null | undefined): EnrolledMfaFactor[] {
+  if (!user) return [];
+  try {
+    const mfaUser = multiFactor(user);
+    const factors: MultiFactorInfo[] = Array.isArray(mfaUser?.enrolledFactors)
+      ? mfaUser.enrolledFactors
+      : [];
+    return factors.map((factor) => ({
+      uid: factor.uid,
+      factorId: factor.factorId,
+      displayName: factor.displayName ?? null,
+      enrollmentTime: factor.enrollmentTime ?? null,
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function startTotpMfaEnrollment(user: User): Promise<TotpEnrollmentChallenge> {
+  try {
+    const mfaUser = multiFactor(user);
+    const session = await mfaUser.getSession();
+    const secret = await TotpMultiFactorGenerator.generateSecret(session);
+    const accountName = user.email || user.displayName || user.uid;
+    const qrCodeUrl = secret.generateQrCodeUrl(accountName, 'CapeWise');
+    return {
+      secret,
+      secretKey: secret.secretKey,
+      qrCodeUrl,
+    };
+  } catch (err: unknown) {
+    const code = typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+    if (MFA_UNAVAILABLE_CODES.has(code) || /operation-not-allowed|not enabled|tenant|identity platform/i.test(String(err))) {
+      throw new MfaUnavailableError(
+        code === 'auth/unverified-email'
+          ? 'Verify your email address before enrolling multi-factor authentication.'
+          : 'Multi-factor authentication requires Firebase Identity Platform MFA to be enabled for this environment.',
+      );
+    }
+    throw err;
+  }
+}
+
+export async function completeTotpMfaEnrollment(
+  user: User,
+  secret: TotpSecret,
+  verificationCode: string,
+  displayName = 'Authenticator app',
+): Promise<EnrolledMfaFactor[]> {
+  const cleanCode = verificationCode.replace(/\s+/g, '');
+  if (!/^\d{6}$/.test(cleanCode)) {
+    throw new Error('Enter the 6-digit verification code from your authenticator app.');
+  }
+  const assertion = TotpMultiFactorGenerator.assertionForEnrollment(secret, cleanCode);
+  await multiFactor(user).enroll(assertion, displayName.trim() || 'Authenticator app');
+  return getEnrolledMfaFactors(user);
+}
+
+export async function unenrollMfaFactor(
+  user: User,
+  factorUid: string,
+): Promise<EnrolledMfaFactor[]> {
+  await multiFactor(user).unenroll(factorUid);
+  return getEnrolledMfaFactors(user);
 }
 
 export async function ensureUserDocuments(user: User) {

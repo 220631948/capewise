@@ -22,7 +22,7 @@
  *   - sanitizeSurveyPhoto(rawBuffer)
  *
  * DEPENDENCIES:
- *   - crypto (createHash)
+ *   - crypto (webcrypto.subtle.digest)
  *   - sharp (asynchronous libvips worker-thread re-encoding)
  *
  * AI AGENT NOTES:
@@ -35,7 +35,16 @@
 import crypto from 'crypto';
 import sharp from 'sharp';
 
+export const DEFAULT_MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+export const MAX_PHOTO_INPUT_PIXELS = 25_000_000;
+
 export type SupportedSurveyPhotoMime = 'image/jpeg' | 'image/png' | 'image/webp';
+
+const MIME_TO_SHARP_FORMAT: Record<SupportedSurveyPhotoMime, 'jpeg' | 'png' | 'webp'> = {
+  'image/jpeg': 'jpeg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
 
 export interface SanitizedSurveyPhoto {
   buffer: Buffer;
@@ -103,9 +112,18 @@ export function detectImageMimeFromMagicBytes(buffer: Buffer): SupportedSurveyPh
  * Validate magic bytes and asynchronously re-encode a survey photo to a clean
  * JPEG buffer with all EXIF, GPS, XMP, and IPTC metadata stripped.
  */
-export async function sanitizeSurveyPhoto(rawBuffer: Buffer): Promise<SanitizedSurveyPhoto> {
+export async function sanitizeSurveyPhoto(
+  rawBuffer: Buffer,
+  maxUncompressedBytes: number = DEFAULT_MAX_PHOTO_UNCOMPRESSED_BYTES
+): Promise<SanitizedSurveyPhoto> {
   if (!Buffer.isBuffer(rawBuffer) || rawBuffer.length === 0) {
     throw new SurveyPhotoValidationError('Survey photo payload is empty.');
+  }
+
+  if (rawBuffer.length > maxUncompressedBytes) {
+    throw new SurveyPhotoValidationError(
+      `Photo entry exceeds maximum allowed uncompressed size (${maxUncompressedBytes} bytes).`
+    );
   }
 
   const sourceMime = detectImageMimeFromMagicBytes(rawBuffer);
@@ -116,10 +134,31 @@ export async function sanitizeSurveyPhoto(rawBuffer: Buffer): Promise<SanitizedS
   }
 
   try {
-    // Auto-orient using EXIF orientation before re-encoding; sharp strips all
-    // EXIF/GPS/XMP/IPTC metadata by default when withMetadata/keepMetadata is omitted.
-    const sanitizedBuffer = await sharp(rawBuffer, { failOn: 'error' })
+    const metadata = await sharp(rawBuffer, {
+      failOn: 'error',
+      limitInputPixels: MAX_PHOTO_INPUT_PIXELS,
+    }).metadata();
+
+    if (
+      metadata.format !== MIME_TO_SHARP_FORMAT[sourceMime] ||
+      !metadata.width ||
+      !metadata.height ||
+      metadata.width <= 0 ||
+      metadata.height <= 0
+    ) {
+      throw new SurveyPhotoValidationError(
+        'Survey photo header does not match a valid JPEG, PNG, or WebP image.'
+      );
+    }
+
+    // Auto-orient using EXIF orientation and flatten alpha before re-encoding;
+    // sharp strips all EXIF/GPS/XMP/IPTC metadata by default when withMetadata/keepMetadata is omitted.
+    const sanitizedBuffer = await sharp(rawBuffer, {
+      failOn: 'error',
+      limitInputPixels: MAX_PHOTO_INPUT_PIXELS,
+    })
       .rotate()
+      .flatten({ background: { r: 255, g: 255, b: 255 } })
       .jpeg({ quality: 85 })
       .toBuffer();
 
@@ -127,7 +166,8 @@ export async function sanitizeSurveyPhoto(rawBuffer: Buffer): Promise<SanitizedS
       throw new SurveyPhotoValidationError('Failed to re-encode survey photo.');
     }
 
-    const sha256Hash = crypto.createHash('sha256').update(sanitizedBuffer).digest('hex');
+    const digest = await crypto.webcrypto.subtle.digest('SHA-256', sanitizedBuffer);
+    const sha256Hash = Buffer.from(digest).toString('hex');
 
     return {
       buffer: sanitizedBuffer,

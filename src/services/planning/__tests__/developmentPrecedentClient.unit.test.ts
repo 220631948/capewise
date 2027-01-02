@@ -131,3 +131,55 @@ test('the Authorization header carries the Firebase ID token', async () => {
   );
   assert.equal(seenAuth, 'Bearer test-token');
 });
+
+test('external AbortSignal aborts the forwarded fetch signal cleanly', async () => {
+  const externalController = new AbortController();
+  let receivedSignal: AbortSignal | undefined;
+
+  const spy = (async (_url: any, init: any) => {
+    receivedSignal = init?.signal;
+    return await new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+    });
+  }) as unknown as typeof fetch;
+
+  const promise = fetchDevelopmentPrecedent(
+    { sg26: 'C1', erfNumber: '1', suburb: 'X' },
+    { fetchImpl: spy, getToken: TOKEN, signal: externalController.signal },
+  );
+
+  // Wait a microtask for getToken() to resolve before aborting
+  await Promise.resolve();
+  externalController.abort();
+
+  const outcome = await promise;
+  assert.equal(receivedSignal?.aborted, true, 'forwarded fetch signal must abort when external signal aborts');
+  assert.equal(outcome.kind, 'offline');
+});
+
+test('missing or blank token routes only to public /summary endpoint and falls back to unauthorized on non-200', async () => {
+  const requestedUrls: string[] = [];
+  const spy = (async (input: RequestInfo | URL) => {
+    requestedUrls.push(String(input));
+    return { status: 429, json: async () => ({}) };
+  }) as unknown as typeof fetch;
+
+  const missingOutcome = await fetchDevelopmentPrecedent(
+    { sg26: 'C1', erfNumber: '1', suburb: 'X' },
+    { fetchImpl: spy, getToken: async () => null },
+  );
+  assert.equal(missingOutcome.kind, 'unauthorized');
+
+  const blankOutcome = await fetchDevelopmentPrecedent(
+    { sg26: 'C1', erfNumber: '1', suburb: 'X' },
+    { fetchImpl: spy, getToken: async () => '   ' },
+  );
+  assert.equal(blankOutcome.kind, 'unauthorized');
+  assert.equal(requestedUrls.length, 2);
+  assert.ok(
+    requestedUrls.every((u) => u.includes('/development-precedent/summary?')),
+    'guest requests must target public /summary endpoint only',
+  );
+});

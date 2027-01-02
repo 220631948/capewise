@@ -37,6 +37,11 @@ import {
   buildTaxSection,
 } from '../dossierModel';
 import { buildProvincialFarmDossierPdf } from '../dossierPdfService';
+import {
+  A4_PAGE_WIDTH,
+  DEFAULT_MARGIN_X,
+  type PdfDrawRecord,
+} from '../pdf/pdfDocumentEngine';
 import { buildAndSealProvincialFarmDossier } from '../reports/provincialFarmDossierSeal';
 import { computeArtifactDigest } from '../reports/ReportSealEngine';
 
@@ -345,12 +350,272 @@ describe('Provincial Farm Dossier Model & Cryptographically Sealed Rural PDF', (
     assert.equal(sealed.model.jurisdictionMode, 'provincial_farm');
     assert.equal(sealed.model.omitUrbanSections, true);
 
-    // Direct PDF builder matches format cleanly too
+    // Direct PDF builder without seal inputs renders UNVERIFIED DRAFT with no VERIFY URL
+    const draftDrawTexts: string[] = [];
     const directBytes = await buildProvincialFarmDossierPdf({
       properties: farmProps,
       coordinates: farmCoords,
       generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        ndviScore: 0.64,
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+      },
+      wildfire: null,
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          if (typeof rec.text === 'string') draftDrawTexts.push(rec.text);
+        }
+      },
     });
     assert.equal(Buffer.from(directBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    const extractParsedUrls = (text: string): URL[] => {
+      const urls: URL[] = [];
+      for (const token of text.split(/\s+/)) {
+        if (!token.startsWith('https://') && !token.startsWith('http://')) continue;
+        try {
+          urls.push(new URL(token));
+        } catch {
+          // Ignore non-URL tokens
+        }
+      }
+      return urls;
+    };
+
+    const combinedDraftText = draftDrawTexts.join('\n');
+    assert.ok(
+      combinedDraftText.includes('UNVERIFIED DRAFT'),
+      'Unsealed draft PDF must label itself UNVERIFIED DRAFT'
+    );
+    assert.ok(
+      !combinedDraftText.includes('VERIFY:'),
+      'Unsealed draft PDF must never print a VERIFY prefix'
+    );
+    assert.ok(
+      !combinedDraftText.includes('SEAL CODE:'),
+      'Unsealed draft PDF must never print a SEAL CODE'
+    );
+    const unsealedVerifyUrls = extractParsedUrls(combinedDraftText).filter(
+      (u) => u.hostname === 'capewise.io' && u.pathname.startsWith('/verify/'),
+    );
+    assert.equal(unsealedVerifyUrls.length, 0, 'Unsealed PDF must omit verify URL');
+    assert.ok(
+      combinedDraftText.includes('2026-09-14') && combinedDraftText.includes('0.64'),
+      'Draft PDF must include prefetched NDVI telemetry when available'
+    );
+    assert.ok(
+      combinedDraftText.includes('NASA FIRMS thermal telemetry not retrieved at export time') &&
+        combinedDraftText.includes('Unavailable'),
+      'Draft PDF must mark only the missing wildfire telemetry row as unavailable'
+    );
+
+    // Partial seal inputs (shortCode without digestHex) also stay unverified draft
+    const partialDrawTexts: string[] = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: 'CW-12345678',
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          if (typeof rec.text === 'string') partialDrawTexts.push(rec.text);
+        }
+      },
+    });
+    const partialText = partialDrawTexts.join('\n');
+    assert.ok(!partialText.includes('VERIFY:'), 'Partial seal inputs must not print a VERIFY URL');
+    assert.ok(
+      partialText.includes('UNVERIFIED DRAFT'),
+      'Partial seal inputs must print explicit UNVERIFIED DRAFT marker'
+    );
+
+    // Sealed PDF explicitly includes SEAL CODE and VERIFY URL
+    const sealedDrawTexts: string[] = [];
+    await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: sealed.sealRecord.shortCode,
+      sealDigestHex: sealed.sealRecord.id,
+      onLayoutAudit: (records) => {
+        for (const rec of records) {
+          if (typeof rec.text === 'string') sealedDrawTexts.push(rec.text);
+        }
+      },
+    });
+    const combinedSealedText = sealedDrawTexts.join('\n');
+    assert.ok(
+      combinedSealedText.includes('SEAL CODE:'),
+      'Sealed PDF must render SEAL CODE in header'
+    );
+    assert.ok(
+      combinedSealedText.includes(`VERIFY: https://capewise.io/verify/${sealed.sealRecord.shortCode}`),
+      'Sealed PDF must render VERIFY URL in footer'
+    );
+    assert.ok(
+      !combinedSealedText.includes('UNVERIFIED DRAFT'),
+      'Sealed PDF must not render UNVERIFIED DRAFT'
+    );
+    const sealedVerifyUrls = extractParsedUrls(combinedSealedText).filter(
+      (u) =>
+        u.protocol === 'https:' &&
+        u.hostname === 'capewise.io' &&
+        u.pathname === `/verify/${sealed.sealRecord.shortCode}`,
+    );
+    assert.ok(sealedVerifyUrls.length >= 1, 'Sealed PDF must include exact verify URL');
+  });
+
+  it('includes client-submitted EO summaries and SALA/WARMS status in canonical digest so changes alter digest and shortCode', async () => {
+    const baseInput = {
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      ndvi: {
+        ndviScore: 0.64,
+        acquisitionDate: '2026-09-14',
+        cloudCoverPercent: 4.2,
+        sceneId: 'S2A_34HBH_20260914_0_L2A',
+        previousAcquisitionDate: '2026-08-15',
+        sceneCount: 2,
+        retrievedAt: '2026-09-15T08:00:00Z',
+      },
+      wildfire: {
+        riskTier: 'MODERATE',
+        activeFiresWithin10km: 2,
+        nearestFireDistanceMeters: 11_400,
+        historicalFiresWithin5km: 3,
+        wuiDistanceMeters: null,
+        queriedAt: '2026-09-15T08:00:00Z',
+      },
+    };
+    const opts = { tenantId: 'tenant-rural-test', generatedByUserId: 'user-rural-test' };
+
+    const baseline = await buildAndSealProvincialFarmDossier(baseInput, opts);
+    const parsedCanonical = JSON.parse(baseline.sealRecord.canonicalJson);
+    assert.equal(parsedCanonical.eoSource, 'client_submitted');
+    assert.equal(parsedCanonical.eoNdviSummary.cloudCoverPercent, 4.2);
+    assert.equal(parsedCanonical.eoWildfireSummary.riskTier, 'MODERATE');
+    assert.equal(parsedCanonical.salaComplianceStatus.status, 'ministerial_consent_likely_required');
+    assert.equal(parsedCanonical.warmsComplianceStatus.overallStatus, 'unverified_manual_confirmation_required');
+
+    // Mutating NDVI alters digest and shortCode
+    const changedNdvi = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        ndvi: { ...baseInput.ndvi, cloudCoverPercent: 18.5 },
+      },
+      opts
+    );
+    assert.notEqual(changedNdvi.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedNdvi.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // Mutating wildfire alters digest and shortCode
+    const changedWildfire = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        wildfire: { ...baseInput.wildfire, riskTier: 'HIGH', activeFiresWithin10km: 5 },
+      },
+      opts
+    );
+    assert.notEqual(changedWildfire.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedWildfire.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // Mutating SALA compliance (verified exclusion notice) alters digest and shortCode
+    const changedSala = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        properties: {
+          ...farmProps,
+          verifiedSalaExclusionNotice: 'DALRRD-EX-2026-991',
+        },
+      },
+      opts
+    );
+    assert.notEqual(changedSala.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedSala.sealRecord.shortCode, baseline.sealRecord.shortCode);
+
+    // Mutating DWS WARMS compliance (verified registration number) alters digest and shortCode
+    const changedWarms = await buildAndSealProvincialFarmDossier(
+      {
+        ...baseInput,
+        properties: {
+          ...farmProps,
+          verifiedWarmsRegistrationNo: 'WARMS-WC-2026-441',
+        },
+      },
+      opts
+    );
+    assert.notEqual(changedWarms.sealRecord.id, baseline.sealRecord.id);
+    assert.notEqual(changedWarms.sealRecord.shortCode, baseline.sealRecord.shortCode);
+  });
+
+  it('renders complete verification URL and full 64-char SHA-256 digest in every page footer without truncation while keeping full cadastral source in the disclaimer banner', async () => {
+    const shortCode = 'CW-8B4F2C9A';
+    const fullDigestHex = 'b1c2d3e4f5061728394a5b6c7d8e9f0ab1c2d3e4f5061728394a5b6c7d8e9f0a';
+    let auditRecords: readonly PdfDrawRecord[] = [];
+
+    const pdfBytes = await buildProvincialFarmDossierPdf({
+      properties: farmProps,
+      coordinates: farmCoords,
+      generatedAt: '2026-09-15T08:00:00Z',
+      sealShortCode: shortCode,
+      sealDigestHex: fullDigestHex,
+      onLayoutAudit: (records) => {
+        auditRecords = records;
+      },
+    });
+
+    assert.equal(Buffer.from(pdfBytes.slice(0, 5)).toString('ascii'), '%PDF-');
+    assert.ok(auditRecords.length > 0, 'Expected layout audit records');
+
+    const pageIndices = [...new Set(auditRecords.map((r) => r.pageIndex))].sort((a, b) => a - b);
+    assert.ok(pageIndices.length >= 2, `Expected multi-page Provincial Farm PDF, got ${pageIndices.length} page(s)`);
+
+    const contentRight = A4_PAGE_WIDTH - DEFAULT_MARGIN_X;
+
+    for (const pageIndex of pageIndices) {
+      const footerVerifyRecord = auditRecords.find(
+        (r) => r.zone === 'footer' && r.pageIndex === pageIndex && r.text.includes('VERIFY:')
+      );
+      assert.ok(footerVerifyRecord, `Expected footer verification record on page ${pageIndex + 1}`);
+      assert.ok(
+        footerVerifyRecord.text.includes(`https://capewise.io/verify/${shortCode}`),
+        `Page ${pageIndex + 1}: footer missing full verification URL: "${footerVerifyRecord.text}"`
+      );
+      assert.ok(
+        footerVerifyRecord.text.includes(fullDigestHex),
+        `Page ${pageIndex + 1}: footer clipped cryptographic digest: "${footerVerifyRecord.text}"`
+      );
+      assert.ok(
+        !footerVerifyRecord.text.includes('...'),
+        `Page ${pageIndex + 1}: footer verification line must not truncate with ellipsis: "${footerVerifyRecord.text}"`
+      );
+    }
+
+    // Horizontal bounds invariant across every draw record
+    for (const rec of auditRecords) {
+      assert.ok(
+        rec.x >= DEFAULT_MARGIN_X - 1e-6,
+        `Text "${rec.text}" x=${rec.x} below left margin ${DEFAULT_MARGIN_X}`
+      );
+      assert.ok(
+        rec.x + rec.width <= contentRight + 1e-6,
+        `Text "${rec.text}" right=${rec.x + rec.width} exceeded contentRight ${contentRight}`
+      );
+    }
+
+    // Full PROVINCIAL_FARM_CADASTRAL_SOURCE attribution preserved in body disclaimer banner
+    const bodyText = auditRecords
+      .filter((r) => r.zone === 'body')
+      .map((r) => r.text)
+      .join(' ');
+    assert.ok(
+      bodyText.includes('Chief Surveyor-General SG21 Cadastre'),
+      'Expected full Chief Surveyor-General SG21 Cadastre attribution in body disclaimer banner'
+    );
+    assert.ok(
+      bodyText.includes('Western Cape Provincial Cadastre'),
+      'Expected Western Cape Provincial Cadastre attribution in body disclaimer banner'
+    );
   });
 });

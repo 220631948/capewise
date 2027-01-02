@@ -7,17 +7,19 @@
  *   PlanningPage (/app/planning Studio 13).
  *
  * RESPONSIBILITIES:
- *   - Evaluate deterministic CoCT DMS 2015 zoning rights, WCLA Section 36
- *     prerequisites, and CoCT 2013 Liquor By-law Category 1-4 / Section 6
+ *   - Evaluate deterministic CoCT DMS 2015 zoning rights, WCLA Section 36(1)(b)
+ *     prerequisites, and CoCT 2013 Liquor By-law Category 1-6 / Section 6
  *     trading hours via LiquorComplianceService (fail-closed on missing zoning)
- *   - Execute 500m WCLA Section 34(e) sensitive-site spatial buffer screening
+ *   - Execute 500m WCLA Section 34(1)(e) sensitive-site spatial buffer screening
  *     across CoCT ODP schools, health, suburbWards, and bounded Overpass QL
  *     religious/aged-care/rehabilitation layers via LiquorSensitiveSiteScreener
  *   - Surface explicit per-layer attestation badges (ATTESTED, UNVERIFIED,
  *     TIMED_OUT, UNKNOWN_COVERAGE, ERROR) and block false-clear approvals
  *     whenever any required layer is unverified
- *   - Export a cryptographically sealed WCLA Public-Interest Siting Dossier
- *     PDF on demand (lazy-importing pdf-lib renderer and Web Crypto seal digest)
+ *   - Request a server-sealed WCLA Public-Interest Siting Dossier PDF via
+ *     POST /api/planning/dossier/generate (reportType: 'liquor_siting_dossier')
+ *     for entitled workspace users, or open CommercialSnapshotCheckoutModal
+ *     pre-selected to TIER_3_LIQUOR_SITING when unentitled or quota-exhausted
  *   - Display statutory disclaimer stating results are indicative intelligence
  *     and do not replace a zoning certificate, DLO report, or WCLA adjudication
  *
@@ -32,27 +34,32 @@
  * DEPENDENCIES:
  *   - @/services/permitwise/LiquorComplianceService
  *   - @/services/permitwise/LiquorSensitiveSiteScreener
+ *   - @/contexts/AuthContext (useOptionalAuth)
+ *   - @/utils/apiConfig (resolveApiUrl)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
- *   - Lazy on-click imports: @/services/reports/liquorSitingDossierPdf,
- *     @/services/reports/browserSealDigest
+ *   - Lazy modal import: @/components/commercial/CommercialSnapshotCheckoutModal
  *
  * DATA FLOW:
  *   Input:  parcelId, erfNumber, suburb, zoningCode, coordinates [lng, lat]
  *   Output: Interactive WCLA siting analysis, 500m proximity table, ward-notice
- *           card, and downloadable sealed WCLA siting dossier PDF
+ *           card, and server-sealed WCLA siting dossier PDF or checkout modal
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Removed client-side preview-seal PDF generation; routed
+ *     entitled workspace exports to POST /api/planning/dossier/generate and
+ *     opened CommercialSnapshotCheckoutModal (TIER_3_LIQUOR_SITING) on
+ *     unentitled or 402 QUOTA_EXHAUSTED responses.
  *   - 2026-12-31: Initial creation for Western Cape liquor licensing siting workbench.
  *
  * AI AGENT NOTES:
  *   - Use only Tailwind v4 semantic design tokens from src/index.css.
- *   - Never statically import pdf-lib or node:crypto; keep PDF export lazy.
+ *   - Never generate unbilled preview-seal PDFs in the browser.
  *   - Never render governance markers (§N) or internal jargon in UI copy.
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -82,7 +89,24 @@ import {
 import type { LayerAttestation } from '@/services/permitwise/PermitWiseScreeningOrchestrator';
 import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
 import { downloadBlob } from '@/utils/blobDownload';
+import { resolveApiUrl } from '@/utils/apiConfig';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
+
+function decodeBase64PdfBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
 
 export interface LiquorSitingWorkbenchProps {
   parcelId: string | null;
@@ -94,29 +118,29 @@ export interface LiquorSitingWorkbenchProps {
 }
 
 const ON_CONSUMPTION_SUBTYPES: ReadonlyArray<{ value: LiquorVenueSubtype; label: string }> = [
-  { value: 'restaurant_bar', label: 'Restaurant / Bar (Sale of alcoholic beverages)' },
-  { value: 'hotel_lounge', label: 'Hotel / Guest Lounge (Sale of alcoholic beverages)' },
-  { value: 'place_of_entertainment', label: 'Place of Entertainment / Nightclub' },
-  { value: 'tavern', label: 'Tavern / House Tavern' },
-  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer / Taproom' },
+  { value: 'restaurant_bar', label: 'Restaurant / Bar (DMS: Business premises)' },
+  { value: 'hotel_lounge', label: 'Hotel / Guest Lounge (DMS: Hotel / Sale of alcoholic beverages)' },
+  { value: 'place_of_entertainment', label: 'Place of Entertainment / Nightclub (DMS: Place of entertainment)' },
+  { value: 'tavern', label: 'Tavern / Shebeen (DMS: Place of entertainment)' },
+  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer / Taproom (DMS: Sale of alcoholic beverages)' },
 ];
 
 const OFF_CONSUMPTION_SUBTYPES: ReadonlyArray<{ value: LiquorVenueSubtype; label: string }> = [
-  { value: 'liquor_shop', label: 'Liquor Shop / Bottle Store (Off-Consumption)' },
-  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer Off-Sales Outlet' },
+  { value: 'liquor_shop', label: 'Bottle Store / Off-Consumption Retail (DMS: Business premises)' },
+  { value: 'micro_manufacturer_taproom', label: 'Micro-Manufacturer Off-Sales Outlet (DMS: Sale of alcoholic beverages)' },
 ];
 
 const ON_CLOSING_HOUR_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 22, label: '22:00 (Early evening)' },
   { value: 23, label: '23:00 (Category 1 ceiling)' },
-  { value: 24, label: '00:00 Midnight (Category 2 standard)' },
-  { value: 26, label: '02:00 (Category 3/4 standard; Cat 2 Section 6)' },
+  { value: 24, label: '00:00 Midnight (Category 2 standard ceiling)' },
+  { value: 26, label: '02:00 (Category 3/4 standard; Hotel in Cat 1/2)' },
   { value: 28, label: '04:00 (Category 3/4 Section 6 extended)' },
 ];
 
 const OFF_CLOSING_HOUR_OPTIONS: ReadonlyArray<{ value: number; label: string }> = [
-  { value: 18, label: '18:00 (Standard Mon-Sat limit)' },
-  { value: 20, label: '20:00 (Section 6 extended Mon-Sat)' },
+  { value: 18, label: '18:00 (Standard Mon-Sat limit, Section 5)' },
+  { value: 20, label: '20:00 (Section 6(6)(b) extended Mon-Sat)' },
   { value: 21, label: '21:00 (Exceeds CoCT 2013 By-law ceiling)' },
 ];
 
@@ -190,6 +214,9 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
   coordinates,
   officialRollValue,
 }) => {
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+
   const [licenceType, setLicenceType] = useState<LiquorLicenceType>('on_consumption');
   const [venueSubtype, setVenueSubtype] = useState<LiquorVenueSubtype>('restaurant_bar');
   const [closingHour24, setClosingHour24] = useState<number>(23);
@@ -202,6 +229,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
   const [isExportingPdf, setIsExportingPdf] = useState<boolean>(false);
   const [exportStatusMessage, setExportStatusMessage] = useState<string | null>(null);
   const [lastSealShortCode, setLastSealShortCode] = useState<string | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
 
   const validCoords = useMemo(
     () =>
@@ -274,53 +302,89 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
     setIsExportingPdf(true);
     setExportStatusMessage(null);
     try {
-      const [{ buildLiquorSitingDossierPdf }, { computeCanonicalPayloadDigestAsync, deriveShortCode }] =
-        await Promise.all([
-          import('@/services/reports/liquorSitingDossierPdf'),
-          import('@/services/reports/browserSealDigest'),
-        ]);
+      const idToken =
+        user && typeof user.getIdToken === 'function'
+          ? await user.getIdToken().catch(() => null)
+          : null;
 
-      const generatedAt = new Date().toISOString();
-      const canonicalPayload = {
-        erfNumber: erfNumber || parcelId || 'Unverified',
-        allotmentArea: suburb || 'Cape Town Metro',
-        valuationZar:
-          typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
-            ? officialRollValue
-            : 0,
-        monthlyRatesZar: 0,
-        zoningCode: compliance.normalizedZoneCode || zoningCode || 'UNVERIFIED',
-        coordinates: [validCoords[0], validCoords[1]] as [number, number],
-        generatedAt,
-        tenantId: 'client-preview-seal',
-        liquorLicenceCategory: `${compliance.licenceType}:${compliance.venueSubtype}`,
-        liquorSensitiveSiteCount500m: screeningResult?.summaryCounts.total ?? 0,
-        liquorScreeningCompleteness: screeningResult?.completenessStatus ?? 'UNVERIFIED',
-      };
+      if (!idToken) {
+        setExportStatusMessage(
+          'Sign in with an entitled workspace or complete single-dossier checkout to download a server-sealed WCLA dossier.',
+        );
+        setCheckoutOpen(true);
+        return;
+      }
 
-      const digestHex = await computeCanonicalPayloadDigestAsync(canonicalPayload);
-      const shortCode = deriveShortCode(digestHex);
-
-      const pdfBytes = await buildLiquorSitingDossierPdf({
-        parcelId: parcelId || `erf-${erfNumber || 'parcel'}`,
-        erfNumber: erfNumber || parcelId || 'Unverified',
-        allotmentArea: suburb || 'Cape Town Metro',
-        zoningCode: compliance.normalizedZoneCode || zoningCode || 'UNVERIFIED',
-        coordinates: validCoords,
-        compliance,
-        sensitiveScreening: screeningResult,
-        generatedAt,
-        sealShortCode: shortCode,
-        sealDigestHex: digestHex,
+      const response = await fetch(resolveApiUrl('/api/planning/dossier/generate'), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          reportType: 'liquor_siting_dossier',
+          profile: 'TIER_3_LIQUOR_SITING',
+          parcelId: parcelId || `cct-${erfNumber || 'parcel'}`,
+          erfNumber: erfNumber || parcelId || 'Unverified',
+          suburb: suburb || 'Cape Town Metro',
+          zoningCode: compliance.normalizedZoneCode || zoningCode || 'UNVERIFIED',
+          coordinates: [validCoords[0], validCoords[1]],
+          ...(typeof officialRollValue === 'number' && Number.isFinite(officialRollValue)
+            ? { valuationZar: officialRollValue }
+            : {}),
+          licenceType,
+          venueSubtype,
+          proposedTradingWindow: {
+            closingHour24,
+            sundayTradingRequested,
+          },
+          ...(screeningResult ? { sensitiveScreening: screeningResult } : {}),
+        }),
       });
 
+      if (!response.ok) {
+        const errBody = (await response.json().catch(() => ({}))) as {
+          error?: string;
+          code?: string;
+        };
+        if (
+          response.status === 401 ||
+          response.status === 402 ||
+          response.status === 403 ||
+          errBody.code === 'QUOTA_EXHAUSTED'
+        ) {
+          setExportStatusMessage(
+            errBody.error ||
+              'Workspace export quota exhausted or entitlement required. Purchase a standalone WCLA Liquor Siting Dossier to continue.',
+          );
+          setCheckoutOpen(true);
+          return;
+        }
+        throw new Error(
+          errBody.error || `Failed to generate server-sealed WCLA siting dossier (HTTP ${response.status}).`,
+        );
+      }
+
+      const payload = (await response.json()) as {
+        pdfBase64?: string;
+        filename?: string;
+        shortCode?: string;
+      };
+      if (!payload.pdfBase64) {
+        throw new Error('Server returned an empty sealed WCLA dossier payload.');
+      }
+
+      const pdfBytes = decodeBase64PdfBytes(payload.pdfBase64);
+      const shortCode = payload.shortCode || 'SEALED';
       const safeSlug = (erfNumber || parcelId || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const filename =
+        payload.filename || `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`;
       const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
-      downloadBlob(blob, `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${shortCode}.pdf`);
+      downloadBlob(blob, filename);
 
       setLastSealShortCode(shortCode);
       setExportStatusMessage(
-        `Sealed WCLA public-interest siting dossier exported (Seal ${shortCode}).`,
+        `Server-sealed WCLA public-interest siting dossier exported (Seal ${shortCode}).`,
       );
     } catch (err) {
       setExportStatusMessage(
@@ -354,7 +418,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
             <p className="text-xs text-fg-secondary">
               Pre-application siting due diligence for Erf {erfNumber || parcelId || 'Unselected'}{' '}
               {suburb ? `(${suburb})` : ''} under CoCT DMS 2015, Western Cape Liquor Act 4 of 2008
-              (Sections 34, 36 &amp; 59), and CoCT 2013 Liquor Trading By-law.
+              (Sections 34(1), 36(1)(b) &amp; 59(1)), and CoCT 2013 Liquor Trading By-law.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -508,7 +572,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
               <dd className="text-fg-primary font-semibold mt-0.5">{compliance.dmsItemReference}</dd>
             </div>
             <div className="p-3 rounded-lg bg-surface-50 border border-border-default sm:col-span-2">
-              <dt className="text-fg-secondary font-medium">WCLA Section 36(1)(b)-(c) Prerequisite</dt>
+              <dt className="text-fg-secondary font-medium">{compliance.wclaSection36.statutoryCitation} Prerequisite</dt>
               <dd className="text-fg-primary font-semibold mt-0.5">{compliance.wclaSection36.requiredDocument}</dd>
               <p className="text-fg-secondary mt-1 leading-relaxed">{compliance.wclaSection36.summary}</p>
             </div>
@@ -524,12 +588,12 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
           </div>
         </section>
 
-        {/* Card 2: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59) */}
+        {/* Card 2: CoCT 2013 Liquor By-law Trading Hours (WCLA Section 59(1)) */}
         <section className="bg-elevated rounded-xl border border-border-default p-5 shadow-sm space-y-4">
           <div className="flex items-center justify-between gap-3">
             <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
               <Clock className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <span>CoCT 2013 By-law Trading Hours (WCLA Section 59)</span>
+              <span>CoCT 2013 By-law Trading Hours (WCLA Section 59(1))</span>
             </h3>
             <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-surface-100 text-fg-primary border border-border-default">
               {compliance.tradingHours.bylawCategory.replace('_', ' ')}
@@ -588,7 +652,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
           <div>
             <h3 className="text-sm font-semibold text-fg-primary flex items-center gap-2">
               <MapPin className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
-              <span>500m Sensitive-Site Buffer &amp; Municipal Ward Notice (WCLA Section 34(e))</span>
+              <span>500m Sensitive-Site Buffer &amp; Municipal Ward Notice (WCLA Section 34(1)(e))</span>
             </h3>
             <p className="text-xs text-fg-secondary mt-0.5">
               Queries CoCT ODP schools, health facilities, ward boundaries, and OpenStreetMap places of worship, aged-care, and rehabilitation centres.
@@ -711,7 +775,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
             <div className="overflow-x-auto rounded-lg border border-border-default">
               <table className="w-full text-left border-collapse text-xs">
                 <caption className="sr-only">
-                  Sensitive institutions within 500 meters for WCLA Section 34(e) screening
+                  Sensitive institutions within 500 meters for WCLA Section 34(1)(e) screening
                 </caption>
                 <thead className="bg-surface-100 border-b border-border-default text-fg-secondary">
                   <tr>
@@ -758,6 +822,33 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
         <p className="font-semibold text-fg-primary mb-1">Statutory Disclaimer</p>
         <p>{LIQUOR_STATUTORY_DISCLAIMER}</p>
       </footer>
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={user}
+            erfNumber={erfNumber || ''}
+            suburb={suburb || ''}
+            initialProfile="TIER_3_LIQUOR_SITING"
+            initialPrivacyMode="no_pi"
+            metadata={{
+              licenceType,
+              venueSubtype,
+              closingHour24,
+              sundayTradingRequested,
+            }}
+            onComplete={(result) => {
+              setLastSealShortCode(result.shortCode);
+              setExportStatusMessage(
+                `Server-sealed WCLA public-interest siting dossier ready (Seal ${result.shortCode}).`,
+              );
+              setCheckoutOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

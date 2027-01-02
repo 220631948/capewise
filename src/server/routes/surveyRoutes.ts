@@ -8,12 +8,14 @@
  *
  * RESPONSIBILITIES:
  *   - POST /api/survey/import-package: Authenticated package ingestion
- *     with SHA-256 validation, SQLite schema extraction, magic-byte + EXIF-stripping
- *     photo sanitization, tenant-scoped Azure Blob Storage upload, and ACID insertion
+ *     with async SHA-256 validation, bounded-concurrency photo processing,
+ *     SQLite schema extraction, magic-byte + EXIF-stripping photo sanitization,
+ *     tenant-scoped Azure Blob Storage upload, and ACID insertion
  *   - GET /api/survey/inspections/:parcelId: Parcel inspection history
  *   - POST /api/survey/inspections/:id/qa-review: QA approval state machine
  *   - DELETE /api/survey/inspections/:id: Admin-gated POPIA erasure of Azure blobs,
- *     database rows, and immutable AuditLogService event recording
+ *     legacy local photo files, database rows, and immutable AuditLogService event recording
+ *   - cleanupExpiredSurveyPhotos(): POPIA retention cleanup for expired survey photos
  *
  * ARCHITECTURE ROLE:
  *   Backend boundary for QField offline surveying (Option A / Phase 3).
@@ -21,6 +23,7 @@
  *
  * KEY ELEMENTS:
  *   - createSurveyRouter(requireAuthMiddleware, requireRoleMiddleware, options)
+ *   - cleanupExpiredSurveyPhotos(options)
  *   - Package integrity verification (SHA-256)
  *   - Magic-byte validation + EXIF/GPS-stripping JPEG re-encoding (surveyPhotoSanitizer)
  *   - Tenant-scoped Azure Blob Storage upload, rollback, and deletion (surveyPhotoBlobStore)
@@ -29,7 +32,7 @@
  *
  * DEPENDENCIES:
  *   - express, express-rate-limit, adm-zip, crypto, child_process (async execFile), fs.promises, path, util
- *   - ../../db/surveyOperations (createFieldImportBatch, insertFieldInspections, deleteFieldInspection, etc.)
+ *   - ../../db/surveyOperations (createFieldImportBatch, insertFieldInspections, deleteFieldInspection, deleteExpiredInspectionPhotos, etc.)
  *   - ../survey/surveyPhotoSanitizer (sanitizeSurveyPhoto, SurveyPhotoValidationError)
  *   - ../survey/surveyPhotoBlobStore (SurveyPhotoBlobStore, AzureSurveyPhotoBlobStore, InMemorySurveyPhotoBlobStore)
  *   - ../../services/audit/AuditLogService (AuditLogService, InMemoryAuditLogStore)
@@ -52,6 +55,7 @@ import { promisify } from 'util';
 import AdmZip from 'adm-zip';
 import {
   createFieldImportBatch,
+  deleteExpiredInspectionPhotos,
   deleteFieldInspection,
   getFieldInspectionById,
   getFieldInspectionsByParcel,
@@ -69,6 +73,7 @@ import {
   getAuthorizedTenantId,
 } from '../middleware/requireAuthorizedTenant.ts';
 import {
+  DEFAULT_MAX_PHOTO_UNCOMPRESSED_BYTES,
   sanitizeSurveyPhoto,
   SurveyPhotoValidationError,
 } from '../survey/surveyPhotoSanitizer.ts';
@@ -85,9 +90,13 @@ import {
 const execFileAsync = promisify(execFile);
 const EXTRACTOR_TIMEOUT_MS = 30_000;
 const EXTRACTOR_MAX_BUFFER_BYTES = 10 * 1024 * 1024;
-const MAX_PHOTO_UNCOMPRESSED_BYTES = 10 * 1024 * 1024;
+const MAX_PHOTO_UNCOMPRESSED_BYTES = DEFAULT_MAX_PHOTO_UNCOMPRESSED_BYTES;
+const DEFAULT_SURVEY_PHOTO_RETENTION_DAYS = 90;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const PHOTO_PROCESSING_CONCURRENCY = 4;
 
 const ROOT_DIR = process.cwd();
+const UPLOADS_ROOT = path.resolve(ROOT_DIR, 'uploads', 'survey');
 const EXTRACTOR_SCRIPT = path.join(ROOT_DIR, 'scripts', 'field', 'extract_survey_gpkg.py');
 
 const surveyImportLimiter = rateLimit({
@@ -127,7 +136,219 @@ function readZipEntryAsync(entry: AdmZip.IZipEntry): Promise<Buffer> {
   });
 }
 
+async function sha256HexAsync(data: Buffer): Promise<string> {
+  const digest = await crypto.webcrypto.subtle.digest('SHA-256', data);
+  return Buffer.from(digest).toString('hex');
+}
+
 const SURVEY_TENANT_ID_PATTERN = /^[a-zA-Z0-9_-]+$/;
+const SURVEY_BLOB_PREFIX = '/uploads/survey/';
+
+/**
+ * Resolve a persisted survey photo blobPath to an absolute local filesystem path
+ * strictly contained within uploadsRoot/tenantId. Returns null if the path is
+ * invalid, outside the tenant directory, or escapes UPLOADS_ROOT.
+ */
+function resolveContainedSurveyPhotoPath(
+  blobPath: string,
+  tenantId: string,
+  uploadsRoot: string = UPLOADS_ROOT
+): string | null {
+  if (!blobPath || !tenantId || !SURVEY_TENANT_ID_PATTERN.test(tenantId)) {
+    return null;
+  }
+
+  const normalizedUploadsRoot = path.resolve(uploadsRoot);
+  const tenantPhotoDir = path.resolve(normalizedUploadsRoot, tenantId);
+  if (!tenantPhotoDir.startsWith(`${normalizedUploadsRoot}${path.sep}`)) {
+    return null;
+  }
+
+  if (!blobPath.startsWith(SURVEY_BLOB_PREFIX)) {
+    return null;
+  }
+
+  const relativeUnderSurvey = blobPath.slice(SURVEY_BLOB_PREFIX.length);
+  if (!relativeUnderSurvey || relativeUnderSurvey.includes('\0')) {
+    return null;
+  }
+
+  const resolvedPhotoPath = path.resolve(normalizedUploadsRoot, relativeUnderSurvey);
+  if (
+    !resolvedPhotoPath.startsWith(`${normalizedUploadsRoot}${path.sep}`) ||
+    !resolvedPhotoPath.startsWith(`${tenantPhotoDir}${path.sep}`)
+  ) {
+    return null;
+  }
+
+  return resolvedPhotoPath;
+}
+
+export interface SurveyPhotoRetentionOptions {
+  retentionDays?: number;
+  tenantId?: string;
+  now?: Date;
+  uploadsRoot?: string;
+  photoBlobStore?: SurveyPhotoBlobStore | null;
+}
+
+export interface SurveyPhotoRetentionResult {
+  cutoffDate: Date;
+  deletedDbRecords: number;
+  removedBlobs: string[];
+  removedFiles: string[];
+  skippedPaths: string[];
+}
+
+function resolveConfiguredRetentionDays(overrideDays?: number): number {
+  if (typeof overrideDays === 'number' && Number.isFinite(overrideDays) && overrideDays > 0) {
+    return overrideDays;
+  }
+  const envRaw = process.env.SURVEY_PHOTO_RETENTION_DAYS;
+  if (envRaw) {
+    const parsed = Number.parseInt(envRaw, 10);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return DEFAULT_SURVEY_PHOTO_RETENTION_DAYS;
+}
+
+/**
+ * POPIA Section 14 retention cleanup helper: removes expired inspection_photos
+ * records and unlinks local photo files under uploads/survey/${tenantId} older
+ * than the configured retention window, enforcing UPLOADS_ROOT containment.
+ */
+export async function cleanupExpiredSurveyPhotos(
+  options: SurveyPhotoRetentionOptions = {}
+): Promise<SurveyPhotoRetentionResult> {
+  const retentionDays = resolveConfiguredRetentionDays(options.retentionDays);
+  const now = options.now ?? new Date();
+  const cutoffDate = new Date(now.getTime() - retentionDays * MS_PER_DAY);
+  const uploadsRoot = path.resolve(options.uploadsRoot ?? UPLOADS_ROOT);
+
+  if (options.tenantId && !SURVEY_TENANT_ID_PATTERN.test(options.tenantId)) {
+    throw new Error('Invalid tenantId format for retention cleanup.');
+  }
+
+  const removedBlobs: string[] = [];
+  const removedFilesSet = new Set<string>();
+  const skippedPaths: string[] = [];
+
+  // 1. Purge expired DB photo records and remove their corresponding Azure blobs or legacy local files
+  const expiredDbRecords = await deleteExpiredInspectionPhotos(cutoffDate, options.tenantId);
+  for (const record of expiredDbRecords) {
+    const azureTenantPrefix = `tenants/${record.tenantId}/survey/`;
+    if (record.blobPath.startsWith(azureTenantPrefix)) {
+      if (options.photoBlobStore) {
+        try {
+          await options.photoBlobStore.deletePhoto(record.tenantId, record.blobPath);
+          removedBlobs.push(record.blobPath);
+        } catch {
+          skippedPaths.push(record.blobPath);
+        }
+      }
+      continue;
+    }
+
+    const resolvedPath = resolveContainedSurveyPhotoPath(
+      record.blobPath,
+      record.tenantId,
+      uploadsRoot
+    );
+    if (!resolvedPath) {
+      skippedPaths.push(record.blobPath);
+      continue;
+    }
+    try {
+      const stat = await fs.promises.lstat(resolvedPath);
+      if (stat.isSymbolicLink() || !stat.isFile()) {
+        skippedPaths.push(record.blobPath);
+        continue;
+      }
+      await fs.promises.rm(resolvedPath, { force: true });
+      removedFilesSet.add(resolvedPath);
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code !== 'ENOENT') {
+        skippedPaths.push(record.blobPath);
+      }
+    }
+  }
+
+  // 2. Sweep local tenant directories under uploadsRoot for expired files on disk
+  const tenantIdsToScan: string[] = [];
+  if (options.tenantId) {
+    tenantIdsToScan.push(options.tenantId);
+  } else if (fs.existsSync(uploadsRoot)) {
+    const rootEntries = await fs.promises.readdir(uploadsRoot, { withFileTypes: true });
+    for (const entry of rootEntries) {
+      if (entry.isDirectory() && !entry.isSymbolicLink() && SURVEY_TENANT_ID_PATTERN.test(entry.name)) {
+        tenantIdsToScan.push(entry.name);
+      }
+    }
+  }
+
+  const cutoffMs = cutoffDate.getTime();
+  for (const tenantId of tenantIdsToScan) {
+    const tenantDir = path.resolve(uploadsRoot, tenantId);
+    if (!tenantDir.startsWith(`${uploadsRoot}${path.sep}`)) {
+      continue;
+    }
+
+    let entries: fs.Dirent[];
+    try {
+      entries = await fs.promises.readdir(tenantDir, { withFileTypes: true });
+    } catch (err: unknown) {
+      const code = (err as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOENT') {
+        continue;
+      }
+      throw err;
+    }
+
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || !entry.isFile()) {
+        continue;
+      }
+      const candidatePath = path.resolve(tenantDir, entry.name);
+      if (
+        !candidatePath.startsWith(`${uploadsRoot}${path.sep}`) ||
+        !candidatePath.startsWith(`${tenantDir}${path.sep}`)
+      ) {
+        skippedPaths.push(entry.name);
+        continue;
+      }
+      if (removedFilesSet.has(candidatePath)) {
+        continue;
+      }
+
+      try {
+        const stat = await fs.promises.lstat(candidatePath);
+        if (stat.isSymbolicLink() || !stat.isFile()) {
+          continue;
+        }
+        if (stat.mtimeMs < cutoffMs) {
+          await fs.promises.rm(candidatePath, { force: true });
+          removedFilesSet.add(candidatePath);
+        }
+      } catch (err: unknown) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (code !== 'ENOENT') {
+          skippedPaths.push(candidatePath);
+        }
+      }
+    }
+  }
+
+  return {
+    cutoffDate,
+    deletedDbRecords: expiredDbRecords.length,
+    removedBlobs,
+    removedFiles: [...removedFilesSet],
+    skippedPaths,
+  };
+}
 
 const requireSurveyTenant = createRequireAuthorizedTenant({
   extractRequestedTenant: (req) => {
@@ -305,7 +526,7 @@ export function createSurveyRouter(
       const gpkgData = await readZipEntryAsync(gpkgEntry);
 
       // D. Verify SHA-256 Checksum against manifest
-      const computedGpkgSha = crypto.createHash('sha256').update(gpkgData).digest('hex');
+      const computedGpkgSha = await sha256HexAsync(gpkgData);
       const expectedGpkgSha = manifest.checksums?.['survey_data.gpkg'];
 
       if (expectedGpkgSha && expectedGpkgSha !== computedGpkgSha) {
@@ -431,6 +652,15 @@ export function createSurveyRouter(
         }
       }
 
+      interface PreparedPhotoJob {
+        index: number;
+        photo: Record<string, unknown>;
+        resolvedInspectionId: string;
+        rawFilePath: string;
+        photoEntry: AdmZip.IZipEntry | null;
+        serverPhotoId: string;
+      }
+
       interface PreparedPhotoUpload {
         serverPhotoId: string;
         resolvedInspectionId: string;
@@ -441,11 +671,9 @@ export function createSurveyRouter(
         sha256Hash: string;
       }
 
-      // First pass: validate size, magic bytes, and strip EXIF/GPS metadata for every
-      // photo entry before writing anything to Azure Blob Storage.
-      const preparedPhotos: PreparedPhotoUpload[] = [];
-      let requiresBlobUpload = false;
-
+      // First pass: pre-validate photo ZIP entry header sizes upfront before
+      // starting concurrent decompression, EXIF sanitization, or blob uploads.
+      const photoJobs: PreparedPhotoJob[] = [];
       for (let i = 0; i < rawPhotos.length; i++) {
         const photo = rawPhotos[i];
         const resolvedInspectionId = resolvedPhotoInspectionIds[i];
@@ -464,46 +692,129 @@ export function createSurveyRouter(
             zip.getEntry(`field_pilot/DCIM/${path.basename(rawFilePath)}`);
         }
 
-        const serverPhotoId = crypto.randomUUID();
-        let photoSha = photo.sha256_hash || '';
-        let sanitizedBuffer: Buffer | null = null;
-
         if (photoEntry) {
+          if (photoEntry.header.size === 0) {
+            return res.status(400).json({
+              error: 'Photo entry is empty and cannot be imported.',
+            });
+          }
           if (photoEntry.header.size > MAX_PHOTO_UNCOMPRESSED_BYTES) {
             return res.status(400).json({
               error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
             });
           }
-
-          const photoBytes = await readZipEntryAsync(photoEntry);
-          if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
-            return res.status(400).json({
-              error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
-            });
-          }
-
-          try {
-            const sanitized = await sanitizeSurveyPhoto(photoBytes);
-            sanitizedBuffer = sanitized.buffer;
-            photoSha = sanitized.sha256Hash;
-            requiresBlobUpload = true;
-          } catch (sanitizeErr: unknown) {
-            if (sanitizeErr instanceof SurveyPhotoValidationError) {
-              return res.status(400).json({ error: sanitizeErr.message });
-            }
-            throw sanitizeErr;
-          }
         }
 
-        preparedPhotos.push({
-          serverPhotoId,
+        photoJobs.push({
+          index: i,
+          photo,
           resolvedInspectionId,
           rawFilePath,
-          caption: photo.caption || '',
-          compassHeadingDeg: photo.compass_heading_deg || photo.compassHeadingDeg || '0.0',
-          sanitizedBuffer,
-          sha256Hash: photoSha,
+          photoEntry,
+          serverPhotoId: crypto.randomUUID(),
         });
+      }
+
+      // Start hashing the full archive off the event loop before photo processing begins
+      const archiveSha256Promise = sha256HexAsync(zipBuffer);
+      archiveSha256Promise.catch(() => undefined);
+
+      // Second pass: decompress, enforce post-decompression size cap, validate magic bytes,
+      // and strip EXIF/GPS metadata concurrently with a bounded worker pool before uploading
+      // any blobs to Azure Blob Storage.
+      const preparedPhotos: PreparedPhotoUpload[] = new Array(photoJobs.length);
+      let requiresBlobUpload = false;
+      let nextPhotoIndex = 0;
+      let firstFailure:
+        | { kind: 'client'; status: number; body: Record<string, unknown> }
+        | { kind: 'server'; error: unknown }
+        | null = null;
+
+      const sanitizeWorkerCount = Math.min(PHOTO_PROCESSING_CONCURRENCY, photoJobs.length);
+      const sanitizeWorkers = Array.from({ length: sanitizeWorkerCount }, async () => {
+        while (firstFailure === null) {
+          const currentIndex = nextPhotoIndex++;
+          if (currentIndex >= photoJobs.length) {
+            break;
+          }
+
+          const item = photoJobs[currentIndex];
+          try {
+            let photoSha =
+              typeof item.photo.sha256_hash === 'string' ? item.photo.sha256_hash : '';
+            let sanitizedBuffer: Buffer | null = null;
+
+            if (item.photoEntry) {
+              const photoBytes = await readZipEntryAsync(item.photoEntry);
+              if (photoBytes.length > MAX_PHOTO_UNCOMPRESSED_BYTES) {
+                if (firstFailure === null) {
+                  firstFailure = {
+                    kind: 'client',
+                    status: 400,
+                    body: {
+                      error: `Photo entry exceeds maximum allowed uncompressed size (${MAX_PHOTO_UNCOMPRESSED_BYTES} bytes).`,
+                    },
+                  };
+                }
+                break;
+              }
+
+              if (firstFailure !== null) {
+                break;
+              }
+
+              try {
+                const sanitized = await sanitizeSurveyPhoto(
+                  photoBytes,
+                  MAX_PHOTO_UNCOMPRESSED_BYTES
+                );
+                sanitizedBuffer = sanitized.buffer;
+                photoSha = sanitized.sha256Hash;
+                requiresBlobUpload = true;
+              } catch (sanitizeErr: unknown) {
+                if (sanitizeErr instanceof SurveyPhotoValidationError) {
+                  if (firstFailure === null) {
+                    firstFailure = {
+                      kind: 'client',
+                      status: 400,
+                      body: { error: sanitizeErr.message },
+                    };
+                  }
+                  break;
+                }
+                throw sanitizeErr;
+              }
+            }
+
+            const caption = typeof item.photo.caption === 'string' ? item.photo.caption : '';
+            const heading =
+              item.photo.compass_heading_deg ?? item.photo.compassHeadingDeg ?? '0.0';
+
+            preparedPhotos[item.index] = {
+              serverPhotoId: item.serverPhotoId,
+              resolvedInspectionId: item.resolvedInspectionId,
+              rawFilePath: item.rawFilePath,
+              caption,
+              compassHeadingDeg: String(heading || '0.0'),
+              sanitizedBuffer,
+              sha256Hash: photoSha,
+            };
+          } catch (workerErr) {
+            if (firstFailure === null) {
+              firstFailure = { kind: 'server', error: workerErr };
+            }
+            break;
+          }
+        }
+      });
+
+      await Promise.allSettled(sanitizeWorkers);
+
+      if (firstFailure !== null) {
+        if (firstFailure.kind === 'client') {
+          return res.status(firstFailure.status).json(firstFailure.body);
+        }
+        throw firstFailure.error;
       }
 
       if (requiresBlobUpload && !photoBlobStore) {
@@ -512,34 +823,63 @@ export function createSurveyRouter(
         });
       }
 
-      const validatedPhotos: InspectionPhotoInput[] = [];
-      for (const prepared of preparedPhotos) {
-        let blobPath = prepared.rawFilePath;
-        if (prepared.sanitizedBuffer && photoBlobStore) {
-          blobPath = await photoBlobStore.uploadPhoto(
-            tenantId,
-            prepared.serverPhotoId,
-            prepared.sanitizedBuffer,
-            {
-              sha256Hash: prepared.sha256Hash,
-              inspectionId: prepared.resolvedInspectionId,
-            }
-          );
-          uploadedBlobPaths.push(blobPath);
-        }
+      // Third pass: upload sanitized photos to tenant-scoped Azure Blob Storage with
+      // bounded concurrency while preserving deterministic insertion order and race-free rollback.
+      const validatedPhotos: InspectionPhotoInput[] = new Array(preparedPhotos.length);
+      let nextUploadIndex = 0;
+      let hasUploadError = false;
+      let firstUploadError: unknown = null;
 
-        validatedPhotos.push({
-          id: prepared.serverPhotoId,
-          inspectionId: prepared.resolvedInspectionId,
-          blobPath,
-          caption: prepared.caption,
-          compassHeadingDeg: prepared.compassHeadingDeg,
-          sha256Hash: prepared.sha256Hash,
-        });
+      const uploadWorkerCount = Math.min(PHOTO_PROCESSING_CONCURRENCY, preparedPhotos.length);
+      const uploadWorkers = Array.from({ length: uploadWorkerCount }, async () => {
+        while (!hasUploadError) {
+          const currentIndex = nextUploadIndex++;
+          if (currentIndex >= preparedPhotos.length) {
+            break;
+          }
+
+          const prepared = preparedPhotos[currentIndex];
+          try {
+            let blobPath = prepared.rawFilePath;
+            if (prepared.sanitizedBuffer && photoBlobStore) {
+              blobPath = await photoBlobStore.uploadPhoto(
+                tenantId,
+                prepared.serverPhotoId,
+                prepared.sanitizedBuffer,
+                {
+                  sha256Hash: prepared.sha256Hash,
+                  inspectionId: prepared.resolvedInspectionId,
+                }
+              );
+              uploadedBlobPaths.push(blobPath);
+            }
+
+            validatedPhotos[currentIndex] = {
+              id: prepared.serverPhotoId,
+              inspectionId: prepared.resolvedInspectionId,
+              blobPath,
+              caption: prepared.caption,
+              compassHeadingDeg: prepared.compassHeadingDeg,
+              sha256Hash: prepared.sha256Hash,
+            };
+          } catch (uploadErr) {
+            if (!hasUploadError) {
+              hasUploadError = true;
+              firstUploadError = uploadErr;
+            }
+            break;
+          }
+        }
+      });
+
+      await Promise.allSettled(uploadWorkers);
+
+      if (hasUploadError) {
+        throw firstUploadError;
       }
 
       // I. Persist Batch, Inspections, and Photos Transactionally
-      const archiveSha256 = crypto.createHash('sha256').update(zipBuffer).digest('hex');
+      const archiveSha256 = await archiveSha256Promise;
 
       await dbOps.createFieldImportBatch({
         id: batchId,
@@ -721,6 +1061,31 @@ export function createSurveyRouter(
         const deleteResult = await dbOps.deleteFieldInspection(id, tenantId);
         if (!deleteResult.deleted) {
           return res.status(404).json({ error: `Inspection ${id} not found.` });
+        }
+
+        // Also safely unlink any legacy local photo files stored under uploads/survey/${tenantId}
+        const legacyLocalPhotos = photos.filter((p) => p.blobPath.startsWith(SURVEY_BLOB_PREFIX));
+        if (legacyLocalPhotos.length > 0) {
+          await Promise.allSettled(
+            legacyLocalPhotos.map(async (photo) => {
+              const resolvedPhotoPath = resolveContainedSurveyPhotoPath(photo.blobPath, tenantId);
+              if (!resolvedPhotoPath) {
+                return;
+              }
+              try {
+                const stat = await fs.promises.lstat(resolvedPhotoPath);
+                if (stat.isSymbolicLink() || !stat.isFile()) {
+                  return;
+                }
+                await fs.promises.rm(resolvedPhotoPath, { force: true });
+              } catch (unlinkErr: unknown) {
+                const code = (unlinkErr as NodeJS.ErrnoException)?.code;
+                if (code !== 'ENOENT') {
+                  console.warn('[SURVEY-API] Failed to remove legacy survey photo file:', unlinkErr);
+                }
+              }
+            })
+          );
         }
 
         const auditEntry = await resolveAuditLogService().logEvent({

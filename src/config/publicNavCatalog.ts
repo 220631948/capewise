@@ -19,19 +19,25 @@
  *   src/config/appRouteTable.ts.
  *
  * KEY ELEMENTS:
+ *   - PublicNavReadinessGate
+ *   - PublicNavReadinessFlags
  *   - PublicNavCatalogEntry
  *   - PUBLIC_EXPLORER_ROUTES
  *   - PUBLIC_TOOL_ROUTES
+ *   - getReadyPublicExplorerRoutes
  *
  * DEPENDENCIES:
  *   - None (pure TypeScript data and types; zero runtime imports)
  *
  * DATA FLOW:
- *   Input: Static cross-shell public route metadata
+ *   Input: Static cross-shell public route metadata and readiness flags
  *   Output: Consumed by src/layouts/PublicLayout.tsx and
  *     src/config/routeManifest.ts
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added optional readinessGate on PublicNavCatalogEntry, gated
+ *     services/arrears behind 'municipal_arrears', and exported pure
+ *     getReadyPublicExplorerRoutes() filter helper.
  *   - 2026-12-30: Created zero-dependency shared public navigation catalog
  *     exposing all five public /app/* explorers and four public tool routes.
  *
@@ -39,6 +45,13 @@
  *   - Never add React, Lucide, Radix, or UI imports to this file.
  * ============================================================
  */
+
+export type PublicNavReadinessGate = 'municipal_arrears';
+
+export interface PublicNavReadinessFlags {
+  /** Whether at least one municipal arrears or prepaid electricity dataset is live and approved. */
+  municipalArrearsReady?: boolean;
+}
 
 export interface PublicNavCatalogEntry {
   /** Route identifier (relative to /app for explorers, or leading-slash path for public tools). */
@@ -55,6 +68,8 @@ export interface PublicNavCatalogEntry {
   description: string;
   /** Search keywords for Cmd+K matching. */
   keywords: readonly string[];
+  /** Optional dataset readiness gate hiding unreleased explorers from public navigation. */
+  readinessGate?: PublicNavReadinessGate;
 }
 
 /**
@@ -96,6 +111,7 @@ export const PUBLIC_EXPLORER_ROUTES: readonly PublicNavCatalogEntry[] = [
     shortLabel: 'Arrears & Prepaid',
     description: 'Suburb-level municipal arrears ageing and prepaid electricity sales',
     keywords: ['arrears', 'prepaid', 'electricity', 'municipal', 'ageing', 'tariff'],
+    readinessGate: 'municipal_arrears',
   },
   {
     path: 'services/valuations',
@@ -107,6 +123,20 @@ export const PUBLIC_EXPLORER_ROUTES: readonly PublicNavCatalogEntry[] = [
     keywords: ['valuations', 'gv2025', 'valuation roll', 'building plans', 'approvals'],
   },
 ] as const;
+
+/**
+ * Pure filter returning only public explorer routes whose readiness gates are satisfied.
+ */
+export function getReadyPublicExplorerRoutes(
+  readiness: PublicNavReadinessFlags,
+): readonly PublicNavCatalogEntry[] {
+  return PUBLIC_EXPLORER_ROUTES.filter((entry) => {
+    if (entry.readinessGate === 'municipal_arrears') {
+      return Boolean(readiness.municipalArrearsReady);
+    }
+    return true;
+  });
+}
 
 /**
  * The four public screener and verification tools mounted under PublicLayout.
@@ -137,7 +167,52 @@ export const PUBLIC_TOOL_ROUTES: readonly PublicNavCatalogEntry[] = [
     label: 'STR Screener',
     shortLabel: 'STR Screener',
     description: 'Check short-term rental (Airbnb) compliance, zoning, and overlay rules for a Cape Town erf',
-    keywords: ['str', 'str-screener', 'short-term rental', 'airbnb', 'screener', 'hospitality', 'zoning'],
+    keywords: ['str', 'str-screener', 'short-term rental', 'airbnb', 'screener', 'zoning'],
+  },
+  {
+    path: '/hospitality-screener',
+    fullPath: '/hospitality-screener',
+    canonicalTarget: '/hospitality-screener',
+    label: 'Hospitality Screener',
+    shortLabel: 'Hospitality',
+    description: 'Screen commercial retail, restaurant, and liquor hospitality zoning, 500m proximity, and parking',
+    keywords: ['hospitality', 'hospitality-screener', 'restaurant', 'liquor', 'retail', 'proximity', 'parking', 'zoning'],
+  },
+  {
+    path: '/liquor-screener',
+    fullPath: '/liquor-screener',
+    canonicalTarget: '/liquor-screener',
+    label: 'WCLA Liquor Screener',
+    shortLabel: 'Liquor Screener',
+    description: 'Screen Cape Town liquor-licence zoning rights, CoCT 2013 trading hours, and 500m sensitive-site counts',
+    keywords: ['liquor', 'liquor-screener', 'wcla', 'trading hours', '500m', 'sensitive sites', 'bar', 'restaurant', 'bottle store'],
+  },
+  {
+    path: '/semigration-screener',
+    fullPath: '/semigration-screener',
+    canonicalTarget: '/semigration-screener',
+    label: 'Semigration Screener',
+    shortLabel: 'Semigration',
+    description: 'Screen Cape Town properties for 15-minute walking access to schools, clinics, parks, groceries, MyCiTi, and rail',
+    keywords: ['semigration', 'semigration-screener', 'relocation', 'schools', 'commute', 'myciti', 'transit', 'walkability'],
+  },
+  {
+    path: '/wayleave-screener',
+    fullPath: '/wayleave-screener',
+    canonicalTarget: '/wayleave-screener',
+    label: 'Wayleave Screener',
+    shortLabel: 'Wayleave',
+    description: 'Screen linear fibre and civil trench corridors for trench length, homes passed, and wayleave conflicts',
+    keywords: ['wayleave', 'wayleave-screener', 'corridor', 'fibre', 'trench', 'homes passed', 'civil', 'ducting'],
+  },
+  {
+    path: '/inclusionary-housing',
+    fullPath: '/inclusionary-housing',
+    canonicalTarget: '/inclusionary-housing',
+    label: 'Inclusionary Housing',
+    shortLabel: 'Inclusionary',
+    description: 'Screen Cape Town inclusionary bonus bulk, SHRZ & UDZ overlap, parking relief, DC rebates, and Section 13quat tax NPV',
+    keywords: ['inclusionary', 'inclusionary-housing', 'shrz', 'udz', 'social housing', 'bonus bulk', 'dc rebate', '13quat', 'screener'],
   },
   {
     path: '/verify',

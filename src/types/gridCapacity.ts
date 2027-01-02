@@ -28,6 +28,8 @@
  *   Output: typed contracts across backend, agent-core, and UI
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Added GridEnergizabilityTier and PublicGridCapacityPreview
+ *     bounded preview contracts for the public /grid-capacity screener.
  *   - 2026-12-26: Created for Beyond Limits Cycle 3 (DATA-032).
  *
  * AI AGENT NOTES:
@@ -40,6 +42,43 @@ export type GridCapacityEvidenceTier =
   | 'TIER_1_OFFICIAL_GRID_CAPACITY'
   | 'NO_MAPPED_CAPACITY_ZONE'
   | 'UPSTREAM_UNAVAILABLE';
+
+export type GridEnergizabilityTier =
+  | 'ENERGIZABLE'
+  | 'CONSTRAINED'
+  | 'ESKOM_OR_UNMAPPED'
+  | 'UPSTREAM_UNAVAILABLE';
+
+export type SupplyAuthority = 'CCT' | 'ESKOM' | 'UNKNOWN';
+
+export type SuburbSupplyAuthority = 'CCT' | 'ESKOM' | 'MIXED' | 'UNKNOWN';
+
+export interface NearestSubstationInfo {
+  objectId: number;
+  name: string | null;
+  voltageKv: number | null;
+  voltageLabel: string | null;
+  distanceMeters: number;
+  coordinates: [number, number];
+}
+
+export type WheelingEligibilityStatus = 'ELIGIBLE' | 'CONDITIONAL' | 'INELIGIBLE';
+
+export type WheelingCriterionStatus = 'met' | 'unmet' | 'pending';
+
+export interface WheelingEligibilityCriterion {
+  id: 'supply_authority' | 'tariff_class' | 'ami_meter';
+  label: string;
+  status: WheelingCriterionStatus;
+  detail: string;
+}
+
+export interface WheelingEligibilityAssessment {
+  status: WheelingEligibilityStatus;
+  summary: string;
+  criteria: WheelingEligibilityCriterion[];
+  amiMeterNote: string;
+}
 
 export interface TransmissionCapacityZone {
   objectId: number;
@@ -76,17 +115,41 @@ export interface GridCapacityProvenance {
   retrievedAt: string;
   sourcesQueried: string[];
   partialWarning?: string;
+  truncated?: boolean;
+  failedSources?: string[];
 }
 
 export interface GridCapacityResult {
   evidenceTier: GridCapacityEvidenceTier;
   coordinates: [number, number];
   parcelSg26: string | null;
+  supplyAuthority?: SupplyAuthority;
+  supplyAuthorityRaw?: string | null;
+  nearestSubstation?: NearestSubstationInfo | null;
   transmissionZones: TransmissionCapacityZone[];
   distributionZones: DistributionCapacityZone[];
   supplyAreaNote: string;
   statutoryNotice: string;
   provenance: GridCapacityProvenance;
+  unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
+}
+
+/**
+ * Bounded, redacted public preview returned by GET /api/public/infrastructure/grid-capacity.
+ * Intentionally omits raw engineering telemetry (installedMva, firmMva, firmNumeric,
+ * spareBreakers, transformerCount, existingFault3phKa, futureFault3phKa).
+ */
+export interface PublicGridCapacityPreview {
+  energizabilityTier: GridEnergizabilityTier;
+  evidenceTier: GridCapacityEvidenceTier;
+  coordinates: [number, number];
+  parcelSg26: string | null;
+  primaryMainSubstation: string | null;
+  voltageBandLabel: string | null;
+  supplyAreaNote: string;
+  statutoryNotice: string;
+  provenance: GridCapacityProvenance;
+  telemetryLocked: true;
   unavailableReason?: 'timeout' | 'upstream_error' | 'invalid_response';
 }
 

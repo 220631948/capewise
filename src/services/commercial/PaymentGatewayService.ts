@@ -31,6 +31,10 @@
  *   Output: Checkout session URL, HMAC download token, and transaction records.
  *
  * CHANGE NOTES:
+ *   - 2026-12-30 (unified single-parcel fulfillment): mapped buyer uid to PayFast
+ *     custom_str5 in createCheckoutSession and PayFastPaymentProvider.createSession,
+ *     and removed the silent dummySealId SHA-256 fallback in processWebhookPayment so
+ *     single-parcel payment writes fail fast when no verified sealId is supplied.
  *   - 2026-12-25 (order status lookup hardening): increased createCheckoutSession order
  *     reference and MockPaymentProvider sessionId entropy from 64-bit to 128-bit
  *     (16 random bytes / 32 hex chars), appended session_id to PayFast return_url before
@@ -84,7 +88,7 @@ import {
   validateCheckoutRedirectUrl,
 } from '../../server/http/checkoutUrls.ts';
 
-export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY';
+export type DossierProfile = 'TIER_1_FACTUAL' | 'TIER_2_FEASIBILITY' | 'TIER_3_LIQUOR_SITING';
 
 export interface CreateCheckoutParams {
   profile: DossierProfile;
@@ -96,6 +100,7 @@ export interface CreateCheckoutParams {
   notifyUrl?: string;
   uid?: string;
   sg26?: string;
+  privacyMode?: 'no_pi' | 'standard';
   upgradeFromOrderId?: string;
   priorPaidAmountZar?: number;
   metadata?: Record<string, any>;
@@ -123,6 +128,7 @@ export interface WebhookPayload {
   uid?: string;
   sg26?: string;
   sealId?: string;
+  shortCode?: string;
   metadata?: Record<string, any>;
 }
 
@@ -229,11 +235,14 @@ export interface CreateProviderSessionParams {
   customStr2?: string;
   customStr3?: string;
   customStr4?: string;
+  customStr5?: string;
   customFields?: {
     erfNumber?: string;
     suburb?: string;
     profile?: DossierProfile;
     sg26?: string;
+    uid?: string;
+    privacyMode?: 'no_pi' | 'standard';
   };
   subscription?: PaymentSessionSubscriptionOptions;
 }
@@ -241,18 +250,24 @@ export interface CreateProviderSessionParams {
 const DOSSIER_PROFILE_RANK: Record<DossierProfile, number> = {
   TIER_1_FACTUAL: 1,
   TIER_2_FEASIBILITY: 2,
+  TIER_3_LIQUOR_SITING: 3,
 };
 
 /**
  * Check whether an entitlement token's dossier profile covers the requested profile.
  * TIER_2_FEASIBILITY covers both TIER_2_FEASIBILITY and TIER_1_FACTUAL;
- * TIER_1_FACTUAL covers only TIER_1_FACTUAL. Unknown or missing profiles fail closed.
+ * TIER_1_FACTUAL covers only TIER_1_FACTUAL;
+ * TIER_3_LIQUOR_SITING is a specialized WCLA SKU that covers only TIER_3_LIQUOR_SITING.
+ * Unknown or missing profiles fail closed.
  */
 export function doesProfileCover(
   tokenProfile: string | undefined,
   requestedProfile: string | undefined
 ): boolean {
   if (!tokenProfile || !requestedProfile) return false;
+  if (tokenProfile === 'TIER_3_LIQUOR_SITING' || requestedProfile === 'TIER_3_LIQUOR_SITING') {
+    return tokenProfile === 'TIER_3_LIQUOR_SITING' && requestedProfile === 'TIER_3_LIQUOR_SITING';
+  }
   const tokenRank = DOSSIER_PROFILE_RANK[tokenProfile as DossierProfile];
   const requestedRank = DOSSIER_PROFILE_RANK[requestedProfile as DossierProfile];
   if (!tokenRank || !requestedRank) return false;
@@ -648,11 +663,13 @@ export class PayFastPaymentProvider implements IPaymentProvider {
     const customStr2 = params.customStr2 ?? params.customFields?.suburb;
     const customStr3 = params.customStr3 ?? params.customFields?.profile;
     const customStr4 = params.customStr4 ?? params.customFields?.sg26;
+    const customStr5 = params.customStr5 ?? params.customFields?.uid;
 
     if (customStr1) orderedParams.custom_str1 = customStr1;
     if (customStr2) orderedParams.custom_str2 = customStr2;
     if (customStr3) orderedParams.custom_str3 = customStr3;
     if (customStr4) orderedParams.custom_str4 = customStr4;
+    if (customStr5) orderedParams.custom_str5 = customStr5;
 
     if (params.subscription) {
       orderedParams.subscription_type = String(params.subscription.subscriptionType);
@@ -724,14 +741,15 @@ export class StripePaymentProvider implements IPaymentProvider {
     }
   ) {}
 
-  async createSession(params: {
-    amountZar: number;
-    reference: string;
-    buyerEmail: string;
-    itemName: string;
-    returnUrl: string;
-    cancelUrl: string;
-  }): Promise<{ sessionId: string; checkoutUrl: string }> {
+  async createSession(params: CreateProviderSessionParams): Promise<{ sessionId: string; checkoutUrl: string }> {
+    const metadata: Record<string, string> = {
+      reference: params.reference,
+      buyer_email: params.buyerEmail,
+    };
+    const uid = params.customStr5 ?? params.customFields?.uid;
+    if (uid) {
+      metadata.uid = uid;
+    }
     const response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
       method: 'POST',
       headers: {
@@ -747,7 +765,7 @@ export class StripePaymentProvider implements IPaymentProvider {
         mode: 'payment',
         success_url: params.returnUrl,
         cancel_url: params.cancelUrl,
-        metadata: JSON.stringify({ reference: params.reference, buyer_email: params.buyerEmail }),
+        metadata: JSON.stringify(metadata),
       }),
     });
 
@@ -901,7 +919,12 @@ export class PaymentGatewayService {
    * Determine ZAR pricing based on profile and upgrade state.
    */
   public calculatePriceZar(profile: DossierProfile, priorPaidAmountZar?: number): { amountZar: number; isUpgrade: boolean } {
-    const basePrice = profile === 'TIER_1_FACTUAL' ? 199 : 450;
+    const basePrice =
+      profile === 'TIER_1_FACTUAL'
+        ? 199
+        : profile === 'TIER_3_LIQUOR_SITING'
+          ? 550
+          : 450;
     if (priorPaidAmountZar && priorPaidAmountZar > 0 && profile === 'TIER_2_FEASIBILITY') {
       const upgradeDelta = Math.max(0, basePrice - priorPaidAmountZar);
       return { amountZar: upgradeDelta, isUpgrade: true };
@@ -1022,7 +1045,9 @@ export class PaymentGatewayService {
     const itemName =
       params.profile === 'TIER_1_FACTUAL'
         ? `CapeWise Factual Snapshot (Erf ${params.erfNumber} ${params.suburb})`
-        : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
+        : params.profile === 'TIER_3_LIQUOR_SITING'
+          ? `CapeWise WCLA Liquor Siting Dossier (Erf ${params.erfNumber} ${params.suburb})`
+          : `CapeWise Feasibility Dossier (Erf ${params.erfNumber} ${params.suburb})`;
 
     const session = await this.provider.createSession({
       amountZar,
@@ -1037,8 +1062,30 @@ export class PaymentGatewayService {
         suburb: params.suburb,
         profile: params.profile,
         sg26: params.sg26,
+        uid: params.uid,
+        privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
       },
     });
+
+    if (params.metadata && typeof params.metadata === 'object' && this.db) {
+      try {
+        const sessionDoc = this.db.collection('commercial_checkout_sessions').doc(session.sessionId);
+        if (sessionDoc && typeof sessionDoc.set === 'function') {
+          await sessionDoc.set({
+            sessionId: session.sessionId,
+            reference,
+            profile: params.profile,
+            erfNumber: params.erfNumber,
+            suburb: params.suburb,
+            privacyMode: params.privacyMode === 'standard' ? 'standard' : 'no_pi',
+            metadata: params.metadata,
+            createdAt: new Date().toISOString(),
+          });
+        }
+      } catch (metaErr) {
+        console.warn('[PaymentGatewayService] Failed to persist checkout session metadata:', metaErr);
+      }
+    }
 
     return {
       sessionId: session.sessionId,
@@ -1162,6 +1209,12 @@ export class PaymentGatewayService {
         message: 'PAYMENT_NOT_COMPLETE',
       };
     }
+
+    const verifiedSealId = typeof payload.sealId === 'string' ? payload.sealId.trim() : '';
+    if (!verifiedSealId) {
+      throw new Error('VERIFIED_SEAL_ID_REQUIRED');
+    }
+
     const txRef = this.db.collection('commercial_transactions').doc(payload.pspReference);
 
     return this.db.runTransaction(async (transaction: any) => {
@@ -1180,9 +1233,8 @@ export class PaymentGatewayService {
         }
       }
 
-      const dummySealId = payload.sealId || crypto.createHash('sha256').update(payload.pspReference).digest('hex');
       const entitlementToken = this.issueEntitlementToken({
-        sealId: dummySealId,
+        sealId: verifiedSealId,
         buyerEmail: payload.buyerEmail,
         uid: payload.uid,
         sg26: payload.sg26,
@@ -1194,7 +1246,7 @@ export class PaymentGatewayService {
         pspReference: payload.pspReference,
         sessionId: payload.sessionId,
         amountZar: payload.amountZar,
-        buyerEmail: payload.buyerEmail,
+        buyerEmail: payload.buyerEmail.toLowerCase().trim(),
         uid: payload.uid || null,
         sg26: payload.sg26 || null,
         erfNumber: payload.erfNumber,
@@ -1202,7 +1254,8 @@ export class PaymentGatewayService {
         profile: payload.profile,
         status: 'PAID',
         entitlementToken,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
+        shortCode: payload.shortCode || null,
         paidAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 24 * 3600 * 1000).toISOString(),
       };
@@ -1214,7 +1267,7 @@ export class PaymentGatewayService {
         alreadyProcessed: false,
         entitlementToken,
         orderId: payload.pspReference,
-        sealId: dummySealId,
+        sealId: verifiedSealId,
       };
     });
   }
