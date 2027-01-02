@@ -4,14 +4,17 @@
  * PURPOSE:
  *   Fail-closed parity guardrail between `.github/workflows/ci.yml`,
  *   `package.json` (`scripts.gates`), `AGENTS.md` (`## Quality gates`),
+ *   `.agents/skills/quality-gates/SKILL.md` (`## The Gate Order`),
  *   and live agent/contributor instruction surfaces and templates.
  *
  * RESPONSIBILITIES:
  *   - Parse blocking CI jobs (`jobs.gate.needs`) and extract blocking `npm run`
- *     gates, direct QA/security script invocations, `run-gates` composite usage,
- *     and `npm --prefix functions run build` from `.github/workflows/ci.yml`
+ *     gates, direct QA/security/a11y/workflow-lint invocations, `run-gates`
+ *     composite usage, and `npm --prefix functions run build` from `.github/workflows/ci.yml`
  *   - Verify every blocking local-safe CI gate is wired into `package.json` `gates`
  *   - Verify every blocking CI gate is documented in `AGENTS.md` `## Quality gates`
+ *   - Verify every blocking CI gate is documented in `.agents/skills/quality-gates/SKILL.md`
+ *     `## The Gate Order`
  *   - Fail on banned obsolete command/branch/job patterns (`npx eslint "src/" --quiet`,
  *     `origin main`, and removed `validate` job references) across live instruction
  *     surfaces and templates while preserving archive exemptions
@@ -24,6 +27,8 @@
  *   - parseBlockingCiGates(): extracts blocking gates from `.github/workflows/ci.yml`
  *   - checkPackageJsonGatesParity(): verifies `package.json` `scripts.gates` coverage
  *   - checkAgentsMdParity(): verifies `AGENTS.md` `## Quality gates` coverage
+ *   - checkQualityGatesSkillParity(): verifies `.agents/skills/quality-gates/SKILL.md`
+ *     `## The Gate Order` coverage
  *   - checkBannedObsoletePatterns(): scans live instruction surfaces and templates
  *   - verifyCiGateParity(): orchestrates all checks for CLI and unit tests
  *
@@ -31,12 +36,15 @@
  *   - node:fs, node:path, node:url, node:child_process (built-in Node modules only)
  *
  * DATA FLOW:
- *   Input:  `.github/workflows/ci.yml`, `package.json`, `AGENTS.md`, and live instruction/template files
+ *   Input:  `.github/workflows/ci.yml`, `package.json`, `AGENTS.md`,
+ *           `.agents/skills/quality-gates/SKILL.md`, and live instruction/template files
  *   Output: PASS/FAIL report on stdout/stderr; exit 0 on parity, exit 1 on drift
  *
  * CHANGE NOTES:
  *   - 2026-12-26: Created to eliminate false-green local gate runs and prevent
  *     future drift between CI, local scripts, and instruction surfaces.
+ *   - 2026-12-30: Extended to enforce gate parity on `.agents/skills/quality-gates/SKILL.md`
+ *     and parse direct blocking CI checks (`actionlint`, `zizmor`, `a11y-ci-audit.mjs`).
  * ============================================================
  */
 
@@ -59,23 +67,41 @@ export const EXEMPT_PATH_PREFIXES = [
 ];
 
 /**
- * Direct script invocations in `.github/workflows/ci.yml` that correspond to
- * canonical `package.json` script names.
+ * Direct script and CLI invocations in `.github/workflows/ci.yml` that
+ * correspond to canonical `package.json` scripts or documented CI checks.
  */
 const DIRECT_CI_CMD_TO_SCRIPT = [
   { pattern: /\bnode\s+scripts\/qa\/verify-no-conflict-markers\.mjs\b/, gate: 'npm run qa:conflict-markers' },
   { pattern: /\bnode\s+scripts\/qa\/verify-doc-links\.mjs\b/, gate: 'npm run docs:links' },
   { pattern: /\bbash\s+scripts\/quality\/security-gate\.sh\b/, gate: 'npm run security:gate' },
+  { pattern: /\bnode\s+scripts\/qa\/a11y-ci-audit\.mjs\b/, gate: 'node scripts/qa/a11y-ci-audit.mjs' },
+  { pattern: /(?:^|(?:&&|\|\||;))\s*(?:\/[^\s]*\/)?actionlint(?:\s|$)/, gate: 'actionlint' },
+  {
+    pattern: /\bzizmor\s+(?:--[a-z-]+|\.github\/)/,
+    gate: 'zizmor --no-online-audits .github/workflows/ .github/actions/',
+  },
 ];
 
 /**
- * Blocking CI gates intentionally omitted from fast local `npm run gates`
- * (still required to be documented in `AGENTS.md`).
+ * Blocking CI gates intentionally omitted from fast offline local `npm run gates`
+ * (still required to be documented in `AGENTS.md` and `.agents/skills/quality-gates/SKILL.md`).
  */
-const PACKAGE_GATES_EXEMPT = new Map([
+export const PACKAGE_GATES_EXEMPT = new Map([
   [
     'npm run build',
     'Full Vite+esbuild production build is intentionally run separately from fast local `npm run gates` (which checks `verify-lazy-chunk-boundaries.mjs --if-built`).',
+  ],
+  [
+    'node scripts/qa/a11y-ci-audit.mjs',
+    'Browser-dependent Playwright + @axe-core/playwright audit runs against a built local server rather than inside fast offline `npm run gates`.',
+  ],
+  [
+    'actionlint',
+    'Network-downloaded workflow linter binary in CI; run separately when editing `.github/workflows/` or `.github/actions/` rather than inside fast offline `npm run gates`.',
+  ],
+  [
+    'zizmor --no-online-audits .github/workflows/ .github/actions/',
+    'External workflow security linter (`uvx`/`pipx` in CI); run separately when editing `.github/workflows/` or `.github/actions/` rather than inside fast offline `npm run gates`.',
   ],
 ]);
 
@@ -277,12 +303,11 @@ export function checkPackageJsonGatesParity(blockingGates, packageJsonScripts) {
 }
 
 /**
- * Extract the `## Quality gates` section from `AGENTS.md` (or full text if
- * the heading is absent, which will naturally fail if gates are missing).
+ * Extract a level-2 Markdown section matching `headingRegex` (stopping at the next `## ` heading).
  */
-function extractQualityGatesSection(agentsMdContent) {
-  const lines = agentsMdContent.split(/\r?\n/);
-  const startIdx = lines.findIndex((line) => /^##\s+Quality gates\s*$/i.test(line.trim()));
+function extractMarkdownSection(markdownContent, headingRegex) {
+  const lines = markdownContent.split(/\r?\n/);
+  const startIdx = lines.findIndex((line) => headingRegex.test(line.trim()));
   if (startIdx === -1) return '';
   let endIdx = lines.length;
   for (let i = startIdx + 1; i < lines.length; i += 1) {
@@ -295,10 +320,9 @@ function extractQualityGatesSection(agentsMdContent) {
 }
 
 /**
- * Verify every blocking CI gate is documented in `AGENTS.md` `## Quality gates`.
+ * Return any blocking CI gates not documented in the extracted Markdown section.
  */
-export function checkAgentsMdParity(blockingGates, agentsMdContent) {
-  const section = extractQualityGatesSection(agentsMdContent);
+function findMissingGatesInSection(blockingGates, section) {
   const missing = [];
 
   for (const gate of blockingGates) {
@@ -319,6 +343,23 @@ export function checkAgentsMdParity(blockingGates, agentsMdContent) {
   }
 
   return missing;
+}
+
+/**
+ * Verify every blocking CI gate is documented in `AGENTS.md` `## Quality gates`.
+ */
+export function checkAgentsMdParity(blockingGates, agentsMdContent) {
+  const section = extractMarkdownSection(agentsMdContent, /^##\s+Quality gates\s*$/i);
+  return findMissingGatesInSection(blockingGates, section);
+}
+
+/**
+ * Verify every blocking CI gate is documented in `.agents/skills/quality-gates/SKILL.md`
+ * `## The Gate Order`.
+ */
+export function checkQualityGatesSkillParity(blockingGates, skillMdContent) {
+  const section = extractMarkdownSection(skillMdContent, /^##\s+The Gate Order\s*$/i);
+  return findMissingGatesInSection(blockingGates, section);
 }
 
 /**
@@ -400,17 +441,27 @@ export function verifyCiGateParity({
   ciYmlContent,
   packageJsonScripts,
   agentsMdContent,
-  instructionFiles,
+  skillMdContent,
+  instructionFiles = [],
 }) {
+  const resolvedSkillMdContent =
+    skillMdContent !== undefined
+      ? skillMdContent
+      : (instructionFiles.find((f) => f.path === '.agents/skills/quality-gates/SKILL.md')?.content ?? '');
   const blockingGates = parseBlockingCiGates(ciYmlContent);
   const missingInPackageGates = checkPackageJsonGatesParity(blockingGates, packageJsonScripts);
   const missingInAgentsMd = checkAgentsMdParity(blockingGates, agentsMdContent);
+  const missingInQualityGatesSkill = checkQualityGatesSkillParity(
+    blockingGates,
+    resolvedSkillMdContent,
+  );
   const bannedPatternViolations = checkBannedObsoletePatterns(instructionFiles);
 
   const ok =
     blockingGates.length > 0 &&
     missingInPackageGates.length === 0 &&
     missingInAgentsMd.length === 0 &&
+    missingInQualityGatesSkill.length === 0 &&
     bannedPatternViolations.length === 0;
 
   return {
@@ -418,6 +469,7 @@ export function verifyCiGateParity({
     blockingGates,
     missingInPackageGates,
     missingInAgentsMd,
+    missingInQualityGatesSkill,
     bannedPatternViolations,
   };
 }
@@ -426,12 +478,17 @@ function main() {
   const ciYmlContent = readFileSync(resolve(REPO_ROOT, '.github/workflows/ci.yml'), 'utf8');
   const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));
   const agentsMdContent = readFileSync(resolve(REPO_ROOT, 'AGENTS.md'), 'utf8');
+  const skillMdContent = readFileSync(
+    resolve(REPO_ROOT, '.agents/skills/quality-gates/SKILL.md'),
+    'utf8',
+  );
   const instructionFiles = discoverLiveInstructionSurfaces(REPO_ROOT);
 
   const result = verifyCiGateParity({
     ciYmlContent,
     packageJsonScripts: pkg.scripts ?? {},
     agentsMdContent,
+    skillMdContent,
     instructionFiles,
   });
 
@@ -440,7 +497,9 @@ function main() {
   );
 
   if (result.ok) {
-    console.log('[qa:ci-parity] PASS - package.json `gates`, AGENTS.md, and live instruction surfaces match CI.');
+    console.log(
+      '[qa:ci-parity] PASS - package.json `gates`, AGENTS.md, .agents/skills/quality-gates/SKILL.md, and live instruction surfaces match CI.',
+    );
     process.exit(0);
   }
 
@@ -458,6 +517,15 @@ function main() {
   if (result.missingInAgentsMd.length > 0) {
     console.error('[qa:ci-parity] FAIL - blocking CI gate(s) missing from AGENTS.md `## Quality gates`:');
     for (const gate of result.missingInAgentsMd) {
+      console.error(`  - ${gate}`);
+    }
+  }
+
+  if (result.missingInQualityGatesSkill.length > 0) {
+    console.error(
+      '[qa:ci-parity] FAIL - blocking CI gate(s) missing from .agents/skills/quality-gates/SKILL.md `## The Gate Order`:',
+    );
+    for (const gate of result.missingInQualityGatesSkill) {
       console.error(`  - ${gate}`);
     }
   }

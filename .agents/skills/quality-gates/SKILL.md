@@ -30,22 +30,23 @@ Run in this order — cheapest and most diagnostic first. Stop and report on the
 failure rather than running the rest to "collect" failures.
 
 ```bash
-# 1. Type-check (whole program + scripts/learning/tsconfig.json)
+# Typecheck & Lint (whole program + scripts/learning/tsconfig.json + bin/tsconfig.json; all 8 CI lint targets)
 npm run typecheck
-
-# 2. Lint all 8 CI targets (--max-warnings=1879) + typecheck
 npm run lint
 
-# 3. Auto-discovered CI-safe test suite (CI runs 4 parallel shards in `tests`, alongside `lint-typecheck-build`, `security-compliance`, `a11y-audit`, and `functions-build`)
+# Tests (auto-discovered CI-safe test suite; CI runs 4 parallel shards in `tests`, alongside `lint-typecheck-build`, `security-compliance`, `a11y-audit`, and `functions-build`)
 npm run test:discover
 
-# 4. UI design tokens, production build, and lazy chunk boundaries
+# Build, Tokens & Runtime Contracts
+npm run qa:dms-schedule
 npm run ui:tokens
 npm run build
 npm run qa:lazy-chunks
+npm run qa:maplibre-worker
 
-# 5. Security & compliance gates
+# Security, Docs & Compliance
 npm run security:scan
+npm run security:gate
 npm run security:env-names
 npm run qa:conflict-markers
 npm run qa:test-scripts
@@ -55,14 +56,19 @@ npm run governance:gate -- --dir .
 npm run jargon:gate -- --dir .
 npm run docs:links
 npm run citations:gate
+npm run citations:statutory
 npm run docs:specs
 npm run docs:mermaid
 npm run compliance:check
 
-# 6. Cloud Functions build
+# Cloud Functions (git-tracking & firebase.json predeploy guard + build)
+npm run qa:functions-guard
 npm --prefix functions run build
 
-# 7. GitHub Actions workflow lint (when touching .github/workflows/ or .github/actions/)
+# Accessibility Audit (mirrors `jobs.a11y-audit`; browser-dependent Playwright + @axe-core/playwright against a built local server)
+node scripts/qa/a11y-ci-audit.mjs --base-url http://127.0.0.1:3001 --out-dir a11y-audit-out
+
+# GitHub Actions Workflow Lint (when touching .github/workflows/ or .github/actions/)
 actionlint && zizmor --no-online-audits .github/workflows/ .github/actions/
 ```
 
@@ -119,27 +125,30 @@ name in governance, docs, or a commit message.
 
 ## One command instead of seven
 
-`npm run gates` already chains `lint` (which includes `typecheck`) + `ui:tokens` +
+`npm run gates` already chains `qa:dms-schedule` + `lint` (which includes `typecheck`) + `ui:tokens` +
 `test:all` (`test:discover`) + `qa:conflict-markers` + `qa:test-scripts` +
-`verify-lazy-chunk-boundaries.mjs --if-built` + `qa:reachability` + `security:env-names` +
-`security:gate` + `compliance:check` + `docs:links` + `citations:gate` + `docs:specs` +
-`docs:mermaid` + `governance:gate` + `jargon:gate` + `qa:ci-parity` + `npm --prefix functions run build`.
-It does NOT run `security:scan` (gitleaks over history), `a11y-audit` (Playwright), or `actionlint`/`zizmor` — add those by hand.
+`verify-lazy-chunk-boundaries.mjs --if-built` + `qa:maplibre-worker` + `qa:reachability` +
+`security:env-names` + `security:gate` + `compliance:check` + `docs:links` + `citations:gate` +
+`citations:statutory` + `docs:specs` + `docs:mermaid` + `governance:gate` + `jargon:gate` +
+`qa:ci-parity` + `qa:functions-guard` + `npm --prefix functions run build`.
+It does NOT run `build`, `security:scan` (gitleaks over history), `a11y-audit` (Playwright), or `actionlint`/`zizmor` — add those by hand.
 
 Use `npm run gates` for the full sweep; use the per-gate list above when you want a
 faster diagnostic loop or a subset matched to the changed surface.
 
 ## Scoping by what changed
 
-Do not run the whole stack for a docs-only change. Match gates to the surface:
+Do not run the whole stack for a docs-only change. Match gate categories to the surface:
 
-| Changed | Gates |
+| Changed | Gate categories |
 | --- | --- |
-| `src/**` (product) | 1, 2, 3, 6, 7 |
-| `docs/**`, `*.md` | 6 only |
-| `.claude/rules/**` | 6 only (rules are docs) |
-| `server.ts`, `src/server/**` | 1, 2, 3, 4, 6, 7 |
-| scripts / shell | above + `bash -n <file>` + `shellcheck <file>` |
+| `src/**` (product) | Typecheck & Lint, Tests, Build/Tokens & Runtime Contracts, Security/Docs & Compliance (+ Accessibility Audit for public/guest route UI changes) |
+| `docs/**`, `*.md` | Security, Docs & Compliance (`docs:links`, `citations:gate`, `docs:specs`, `docs:mermaid`, `qa:conflict-markers`, `qa:ci-parity`) |
+| `.claude/rules/**` | Security, Docs & Compliance (rules are docs — `docs:links`, `citations:gate`, `qa:conflict-markers`, `qa:ci-parity`) |
+| `server.ts`, `src/server/**` | Typecheck & Lint, Tests, Build/Tokens & Runtime Contracts, Security/Docs & Compliance |
+| `functions/**`, `firebase.json` | Cloud Functions (`qa:functions-guard`, `npm --prefix functions run build`), Security/Docs & Compliance |
+| `.github/workflows/**`, `.github/actions/**` | GitHub Actions Workflow Lint (`actionlint`, `zizmor`), `qa:ci-parity`, Security/Docs & Compliance |
+| scripts / shell | relevant categories above + `bash -n <file>` + `shellcheck <file>` |
 
 Shell scripts also need `bash -n` and shellcheck — a syntax error is invisible until
 runtime otherwise.
