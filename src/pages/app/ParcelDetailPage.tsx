@@ -40,6 +40,10 @@
  *     Tabbed parcel analysis UI; bookmark/compare updates; unified PDF dossier export
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Consolidated 16 flat horizontal tabs into 6 core tabs plus a
+ *     Specialised Workbenches hub backed by a single shared tab/workbench registry,
+ *     moved the Outdoor Advertising launcher into the hub, and derived ?tab=
+ *     deep-link validation from the registry so all 16 legacy tab IDs resolve cleanly.
  *   - 2026-12-31: Mounted lazy-loaded SignageEligibilityCard in the Zoning tab
  *     for parcel-level CoCT Outdoor Advertising & Signage By-law screening.
  *   - 2026-12-30: Lazy-loaded and mounted CommercialSnapshotCheckoutModal on
@@ -102,7 +106,7 @@
  */
 import React, { useState, useEffect, useMemo, Suspense, lazy } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router';
-import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor } from 'lucide-react';
+import { Map as MapIcon, ChevronRight, ChevronDown, Layers, Home, Info, Bookmark, FolderPlus, FolderKanban, MapPin, Maximize, ShieldCheck, AlertTriangle, Download, Printer, Scale, Loader2, Globe, LogIn, FileText, Monitor, ArrowUpRight, Wrench } from 'lucide-react';
 import { Button, ErrorState, Skeleton, Badge, ProvenanceCard } from '@/components/ui';
 import {
   Dialog,
@@ -304,6 +308,189 @@ interface FarmExportChoiceState {
   telemetry: PrefetchedProvincialFarmTelemetry;
 }
 
+export type ParcelPrimaryTabId =
+  | 'summary'
+  | 'zoning'
+  | 'risk'
+  | 'market'
+  | 'context'
+  | 'provenance';
+
+export const WORKBENCHES_TAB_ID = 'workbenches' as const;
+
+export type ParcelTopLevelTabId = ParcelPrimaryTabId | typeof WORKBENCHES_TAB_ID;
+
+export type ParcelWorkbenchId =
+  | 'str_hospitality'
+  | 'social_facility'
+  | 'energy_compliance'
+  | 'pbsa_student'
+  | 'liquor_siting'
+  | 'tax_udz'
+  | 'bulk_services_dc'
+  | 'energy_wheeling'
+  | 'inclusionary'
+  | 'future_ml'
+  | 'workspace';
+
+export type ParcelWorkbenchCategoryId =
+  | 'hospitality_licensing'
+  | 'energy_infrastructure'
+  | 'tax_incentives_ml'
+  | 'collaboration';
+
+export interface ParcelPrimaryTabDefinition {
+  id: ParcelPrimaryTabId;
+  label: string;
+}
+
+export interface ParcelTopLevelTabDefinition {
+  id: ParcelTopLevelTabId;
+  label: string;
+}
+
+export interface ParcelWorkbenchDefinition {
+  id: ParcelWorkbenchId;
+  label: string;
+  category: ParcelWorkbenchCategoryId;
+  summary: string;
+}
+
+export interface ParcelWorkbenchCategoryDefinition {
+  id: ParcelWorkbenchCategoryId;
+  label: string;
+}
+
+export const PARCEL_PRIMARY_TABS: readonly ParcelPrimaryTabDefinition[] = [
+  { id: 'summary', label: 'Summary' },
+  { id: 'zoning', label: 'Zoning & Land Use' },
+  { id: 'risk', label: 'Risk Analysis' },
+  { id: 'market', label: 'Market & Valuation' },
+  { id: 'context', label: 'Context & Accessibility' },
+  { id: 'provenance', label: 'Provenance' },
+];
+
+export const PARCEL_TOP_LEVEL_TABS: readonly ParcelTopLevelTabDefinition[] = [
+  ...PARCEL_PRIMARY_TABS,
+  { id: WORKBENCHES_TAB_ID, label: 'Specialised Workbenches' },
+];
+
+export const PARCEL_WORKBENCH_CATEGORIES: readonly ParcelWorkbenchCategoryDefinition[] = [
+  { id: 'hospitality_licensing', label: 'Hospitality, Siting & Licensing' },
+  { id: 'energy_infrastructure', label: 'Energy & Infrastructure' },
+  { id: 'tax_incentives_ml', label: 'Tax, Incentives & Forecasting' },
+  { id: 'collaboration', label: 'Collaboration' },
+];
+
+export const PARCEL_WORKBENCHES: readonly ParcelWorkbenchDefinition[] = [
+  {
+    id: 'str_hospitality',
+    label: 'STR Hospitality',
+    category: 'hospitality_licensing',
+    summary: 'Short-term rental compliance, parking & seasonal yield.',
+  },
+  {
+    id: 'social_facility',
+    label: 'Social Facility Siting',
+    category: 'hospitality_licensing',
+    summary: 'ECD & primary clinic zoning, capacity & ward gap screening.',
+  },
+  {
+    id: 'pbsa_student',
+    label: 'PBSA Student',
+    category: 'hospitality_licensing',
+    summary: 'Student accommodation siting & campus proximity.',
+  },
+  {
+    id: 'liquor_siting',
+    label: 'Liquor Siting (WCLA)',
+    category: 'hospitality_licensing',
+    summary: 'Western Cape Liquor Act proximity & zoning screening.',
+  },
+  {
+    id: 'energy_compliance',
+    label: 'Energy Compliance',
+    category: 'energy_infrastructure',
+    summary: 'SSEG rooftop solar, inverter & municipal tariff compliance.',
+  },
+  {
+    id: 'energy_wheeling',
+    label: 'Energy Wheeling',
+    category: 'energy_infrastructure',
+    summary: 'Embedded generation & municipal wheeling eligibility.',
+  },
+  {
+    id: 'bulk_services_dc',
+    label: 'Bulk Services DC',
+    category: 'energy_infrastructure',
+    summary: 'Bulk engineering services Development Charges estimator.',
+  },
+  {
+    id: 'tax_udz',
+    label: 'Tax & UDZ',
+    category: 'tax_incentives_ml',
+    summary: 'Urban Development Zone accelerated tax depreciation simulator.',
+  },
+  {
+    id: 'inclusionary',
+    label: 'Inclusionary Calculator',
+    category: 'tax_incentives_ml',
+    summary: 'Inclusionary housing & SHRZ density, parking & DC relief.',
+  },
+  {
+    id: 'future_ml',
+    label: 'ML Future Projection',
+    category: 'tax_incentives_ml',
+    summary: 'Machine-learning valuation trajectory & scenario forecast.',
+  },
+  {
+    id: 'workspace',
+    label: 'Google Workspace',
+    category: 'collaboration',
+    summary: 'Parcel notes, linked documents & workspace collaboration.',
+  },
+];
+
+export const OUTDOOR_ADVERTISING_LAUNCHER = {
+  id: 'outdoor_advertising',
+  label: 'Outdoor Advertising',
+  category: 'hospitality_licensing' as ParcelWorkbenchCategoryId,
+  summary: 'Open signage & billboard by-law workbench in Planning Studio.',
+} as const;
+
+export const DEFAULT_WORKBENCH_ID: ParcelWorkbenchId = 'str_hospitality';
+
+const PRIMARY_TAB_ID_SET = new Set<string>(PARCEL_PRIMARY_TABS.map((t) => t.id));
+const WORKBENCH_ID_SET = new Set<string>(PARCEL_WORKBENCHES.map((w) => w.id));
+
+export interface ResolvedParcelTab {
+  topLevelTab: ParcelTopLevelTabId;
+  workbenchId: ParcelWorkbenchId | null;
+}
+
+export function resolveParcelTabFromQuery(param: string | null): ResolvedParcelTab | null {
+  if (!param) return null;
+  if (PRIMARY_TAB_ID_SET.has(param)) {
+    return {
+      topLevelTab: param as ParcelPrimaryTabId,
+      workbenchId: null,
+    };
+  }
+  if (param === WORKBENCHES_TAB_ID) {
+    return {
+      topLevelTab: WORKBENCHES_TAB_ID,
+      workbenchId: DEFAULT_WORKBENCH_ID,
+    };
+  }
+  if (WORKBENCH_ID_SET.has(param)) {
+    return {
+      topLevelTab: WORKBENCHES_TAB_ID,
+      workbenchId: param as ParcelWorkbenchId,
+    };
+  }
+  return null;
+}
+
 export interface ParcelDetailPageProps {
   fetchParcelById?: typeof getLiveErfRecordById;
 }
@@ -336,32 +523,63 @@ const ParcelDetailPageContent = () => {
   const isAuthenticated = Boolean(user);
   const signInState = { from: location };
   const { toast } = useToast();
-  const requestedTab = useMemo(() => {
+  const resolvedTabFromQuery = useMemo(() => {
     const param = new URLSearchParams(location.search).get('tab');
-    const validTabs = new Set([
-      'summary',
-      'zoning',
-      'str_hospitality',
-      'tax_udz',
-      'bulk_services_dc',
-      'energy_wheeling',
-      'inclusionary',
-      'risk',
-      'market',
-      'future_ml',
-      'context',
-      'provenance',
-      'workspace',
-    ]);
-    return param && validTabs.has(param) ? param : null;
+    return resolveParcelTabFromQuery(param);
   }, [location.search]);
-  const [activeTab, setActiveTab] = useState(requestedTab ?? 'summary');
+  const [activeTab, setActiveTab] = useState<ParcelTopLevelTabId>(
+    resolvedTabFromQuery?.topLevelTab ?? 'summary'
+  );
+  const [activeWorkbench, setActiveWorkbench] = useState<ParcelWorkbenchId>(
+    resolvedTabFromQuery?.workbenchId ?? DEFAULT_WORKBENCH_ID
+  );
 
   useEffect(() => {
-    if (requestedTab) {
-      setActiveTab(requestedTab);
+    if (resolvedTabFromQuery) {
+      setActiveTab(resolvedTabFromQuery.topLevelTab);
+      if (resolvedTabFromQuery.workbenchId) {
+        setActiveWorkbench(resolvedTabFromQuery.workbenchId);
+      }
     }
-  }, [requestedTab]);
+  }, [resolvedTabFromQuery]);
+
+  const syncTabQueryParam = (tabParam: string) => {
+    const nextParams = new URLSearchParams(location.search);
+    nextParams.set('tab', tabParam);
+    const nextSearch = `?${nextParams.toString()}`;
+    if (nextSearch !== location.search) {
+      navigate({ pathname: location.pathname, search: nextSearch }, { replace: true });
+    }
+  };
+
+  const handleTopLevelTabChange = (nextTabValue: string) => {
+    const nextTab = nextTabValue as ParcelTopLevelTabId;
+    setActiveTab(nextTab);
+    syncTabQueryParam(nextTab === WORKBENCHES_TAB_ID ? activeWorkbench : nextTab);
+  };
+
+  const handleWorkbenchChange = (nextWorkbenchValue: string) => {
+    if (!WORKBENCH_ID_SET.has(nextWorkbenchValue)) return;
+    const nextWorkbench = nextWorkbenchValue as ParcelWorkbenchId;
+    setActiveTab(WORKBENCHES_TAB_ID);
+    setActiveWorkbench(nextWorkbench);
+    syncTabQueryParam(nextWorkbench);
+  };
+
+  const handleLaunchOutdoorAdvertising = () => {
+    if (!parcelData) return;
+    const qs = new URLSearchParams({ tab: 'outdoor_advertising' });
+    if (parcelData.id) qs.set('erf', String(parcelData.id));
+    if (parcelData.suburb || parcelData.allotmentArea) {
+      qs.set('suburb', String(parcelData.suburb || parcelData.allotmentArea));
+    }
+    navigate(`/app/planning?${qs.toString()}`, {
+      state: {
+        selectedErf: parcelData,
+        initialTab: 'outdoor_advertising',
+      },
+    });
+  };
   const [bookmarkDialogOpen, setBookmarkDialogOpen] = useState(false);
   const [linkDialogOpen, setLinkDialogOpen] = useState(false);
   const [linkDialogMode, setLinkDialogMode] = useState<LinkProjectMode>('existing');
@@ -834,25 +1052,8 @@ const ParcelDetailPageContent = () => {
     }
   };
 
-  const tabs = [
-    { id: 'summary', label: 'Summary' },
-    { id: 'zoning', label: 'Zoning & Land Use' },
-    { id: 'str_hospitality', label: 'STR Hospitality' },
-    { id: 'social_facility', label: 'Social Facility Siting' },
-    { id: 'energy_compliance', label: 'Energy Compliance' },
-    { id: 'pbsa_student', label: 'PBSA Student' },
-    { id: 'liquor_siting', label: 'Liquor Siting (WCLA)' },
-    { id: 'tax_udz', label: 'Tax & UDZ' },
-    { id: 'bulk_services_dc', label: 'Bulk Services DC' },
-    { id: 'energy_wheeling', label: 'Energy Wheeling' },
-    { id: 'inclusionary', label: 'Inclusionary Calculator' },
-    { id: 'risk', label: 'Risk Analysis' },
-    { id: 'market', label: 'Market & Valuation' },
-    { id: 'future_ml', label: '🤖 ML Future Projection' },
-    { id: 'context', label: 'Context & Accessibility' },
-    { id: 'provenance', label: 'Provenance' },
-    { id: 'workspace', label: 'Google Workspace' },
-  ];
+  const activeWorkbenchMeta =
+    PARCEL_WORKBENCHES.find((w) => w.id === activeWorkbench) ?? PARCEL_WORKBENCHES[0];
 
   // QA-F-001: only a record verified against the municipal source may be
   // presented as live. Tier-2 fixtures and the fallback engine are demo data.
@@ -914,7 +1115,7 @@ const ParcelDetailPageContent = () => {
     <Tabs
       value={activeTab}
       activationMode="manual"
-      onValueChange={setActiveTab}
+      onValueChange={handleTopLevelTabChange}
       className="flex flex-col h-full w-full max-w-full overflow-x-hidden bg-surface-50"
     >
       {/* Header */}
@@ -1063,29 +1264,6 @@ const ParcelDetailPageContent = () => {
                 disabled={isParcelActionDisabled}
                 onClick={() => {
                   if (!parcelData) return;
-                  const qs = new URLSearchParams({ tab: 'outdoor_advertising' });
-                  if (parcelData.id) qs.set('erf', String(parcelData.id));
-                  if (parcelData.suburb || parcelData.allotmentArea) {
-                    qs.set('suburb', String(parcelData.suburb || parcelData.allotmentArea));
-                  }
-                  navigate(`/app/planning?${qs.toString()}`, {
-                    state: {
-                      selectedErf: parcelData,
-                      initialTab: 'outdoor_advertising',
-                    },
-                  });
-                }}
-                className="min-h-[44px]"
-              >
-                <Monitor className="w-4 h-4 mr-2" aria-hidden="true" />
-                Outdoor Advertising
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={isParcelActionDisabled}
-                onClick={() => {
-                  if (!parcelData) return;
                   const erfQuery = parcelData.erfNumber || parcelId;
                   const qs = new URLSearchParams({ view: '3d', tab: 'massing3d' });
                   if (erfQuery) {
@@ -1141,7 +1319,7 @@ const ParcelDetailPageContent = () => {
             aria-label="Parcel detail sections"
             className="gap-6 border-b-0 border-t border-surface-200 mt-4"
           >
-            {tabs.map(tab => (
+            {PARCEL_TOP_LEVEL_TABS.map(tab => (
               <TabsTrigger
                 key={tab.id}
                 value={tab.id}
@@ -1579,120 +1757,6 @@ const ParcelDetailPageContent = () => {
               />
             </Suspense>
           </TabsContent>
-          <TabsContent value="str_hospitality" className="mt-0 space-y-6">
-            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-              <StrHospitalityWorkbenchTab
-                zoningCode={parcelData?.zoning ?? null}
-                officialRollValue={officialRollValue ?? null}
-                erfNumber={parcelData?.erfNumber ?? null}
-                suburb={parcelData?.allotmentArea ?? null}
-                coordinates={
-                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
-                    ? [parcelData!.center!.lng, parcelData!.center!.lat]
-                    : null
-                }
-              />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="social_facility" className="mt-0 space-y-6">
-            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-              <SocialFacilityWorkbenchTab
-                zoningCode={parcelData?.zoning ?? null}
-                parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
-                coordinates={
-                  isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : null
-                }
-                erfNumber={parcelData?.erfNumber ?? null}
-                suburb={parcelData?.allotmentArea ?? null}
-              />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="energy_compliance" className="mt-0 space-y-6">
-            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-              <EnergyComplianceWorkbenchTab
-                parcelId={parcelId || parcelData?.id || 'unknown'}
-                erfNumber={parcelData?.erfNumber ?? null}
-                suburb={parcelData?.allotmentArea ?? null}
-                zoningCode={parcelData?.zoning ?? null}
-                parcelAreaM2={
-                  typeof parcelData?.properties?.SHAPE_Area === 'number'
-                    ? parcelData.properties.SHAPE_Area
-                    : null
-                }
-                coordinates={
-                  parcelData?.center &&
-                  Number.isFinite(parcelData.center.lng) &&
-                  Number.isFinite(parcelData.center.lat)
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : null
-                }
-                roofPolygonCoordinates={
-                  parcelData?.geometry?.type === 'Polygon' &&
-                  Array.isArray(parcelData.geometry.coordinates)
-                    ? (parcelData.geometry.coordinates as [number, number][][])
-                    : parcelData?.geometry?.type === 'MultiPolygon' &&
-                        Array.isArray(parcelData.geometry.coordinates?.[0])
-                      ? (parcelData.geometry.coordinates[0] as [number, number][][])
-                      : undefined
-                }
-                officialRollValue={officialRollValue ?? null}
-                monthlyRatesZar={fy2025Rates?.monthlyPropertyRatesZar ?? null}
-                isAuthenticated={isAuthenticated}
-              />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="pbsa_student" className="mt-0 space-y-6">
-            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-              <PbsaStudentWorkbenchTab
-                parcelId={parcelId ?? null}
-                zoningCode={parcelData?.zoning ?? null}
-                officialRollValue={officialRollValue ?? null}
-                erfNumber={parcelData?.erfNumber ?? null}
-                suburb={parcelData?.allotmentArea ?? null}
-                origin={
-                  parcelData?.center &&
-                  Number.isFinite(parcelData.center.lng) &&
-                  Number.isFinite(parcelData.center.lat)
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : parcelData?.centroidLng && parcelData?.centroidLat
-                      ? [parcelData.centroidLng, parcelData.centroidLat]
-                      : null
-                }
-              />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="liquor_siting" className="mt-0 space-y-6">
-            <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-              <LiquorSitingWorkbench
-                parcelId={parcelData?.id ?? parcelId ?? null}
-                erfNumber={parcelData?.erfNumber ?? null}
-                suburb={parcelData?.allotmentArea ?? null}
-                zoningCode={parcelData?.zoning ?? null}
-                coordinates={
-                  parcelData?.center
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : null
-                }
-                officialRollValue={officialRollValue ?? null}
-              />
-            </Suspense>
-          </TabsContent>
-          <TabsContent value="energy_wheeling" className="mt-0 space-y-6">
-            <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
-              <EnergyWheelingSummaryPanel
-                coordinates={
-                  parcelData?.center
-                    ? [parcelData.center.lng, parcelData.center.lat]
-                    : null
-                }
-                erfNumber={parcelData?.erfNumber ?? null}
-                suburb={parcelData?.allotmentArea ?? null}
-                parcelSg26={parcelData?.id ?? null}
-              />
-            </Suspense>
-          </TabsContent>
           <TabsContent value="risk" className="mt-0 space-y-6">
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                  {/* Main Gauge Panel */}
@@ -1821,17 +1885,6 @@ const ParcelDetailPageContent = () => {
                   </Suspense>
                 </div>
               </div>
-          </TabsContent>
-          <TabsContent value="future_ml" className="mt-0 space-y-6">
-              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-                <FutureValuationMLPanel
-                  parcelData={parcelData}
-                  currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
-                  zoning={parcelData?.zoning}
-                  suburb={parcelData?.allotmentArea}
-                  areaSqm={parcelData?.properties?.SHAPE_Area}
-                />
-              </Suspense>
           </TabsContent>
           <TabsContent value="context" className="mt-0 bg-surface-50 rounded-lg border border-surface-200 p-6 space-y-8 shadow-sm">
                 <div>
@@ -1987,91 +2040,301 @@ const ParcelDetailPageContent = () => {
                 }}
               />
           </TabsContent>
-          <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
-              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-                <UdzTaxSimulatorStudio
-                  feature={parcelData}
-                  coord={
-                    parcelData?.center
-                      ? [parcelData.center.lng, parcelData.center.lat]
-                      : parcelData?.centroidLng && parcelData?.centroidLat
-                      ? [parcelData.centroidLng, parcelData.centroidLat]
-                      : undefined
-                  }
-                  onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
-                />
-              </Suspense>
-          </TabsContent>
-          <TabsContent value="bulk_services_dc" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
-              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-                <BulkServicesDcEstimator
-                  parcel={
-                    parcelData
-                      ? {
-                          erfNumber: parcelData.erfNumber,
-                          suburb: parcelData.suburb,
-                          allotmentArea: parcelData.allotmentArea,
-                          zoning: parcelData.zoning,
-                          areaSqm: parcelData.properties?.SHAPE_Area,
-                        }
-                      : null
-                  }
-                />
-              </Suspense>
-          </TabsContent>
-          <TabsContent value="inclusionary" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
-              <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
-                <InclusionaryIncentiveCalculator
-                  parcel={
-                    parcelData
-                      ? {
-                          erfNumber: parcelData.erfNumber,
-                          suburb: parcelData.suburb,
-                          allotmentArea: parcelData.allotmentArea,
-                          zoning: parcelData.zoning,
-                          areaSqm: parcelData.properties?.SHAPE_Area ?? parcelData.areaSqm ?? null,
-                          coordinates:
-                            parcelData.center &&
-                            typeof parcelData.center.lng === 'number' &&
-                            typeof parcelData.center.lat === 'number'
-                              ? [parcelData.center.lng, parcelData.center.lat]
-                              : typeof parcelData.centroidLng === 'number' &&
-                                  typeof parcelData.centroidLat === 'number'
-                                ? [parcelData.centroidLng, parcelData.centroidLat]
-                                : null,
-                        }
-                      : null
-                  }
-                />
-              </Suspense>
-          </TabsContent>
-          <TabsContent value="workspace" className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
-              {isAuthenticated ? (
-                <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
-                  <PropertyWorkspacePanel 
-                    parcel={parcelData} 
-                    valuation={valuation}
-                    risk={propertyRisk}
+          <TabsContent value={WORKBENCHES_TAB_ID} className="mt-0 space-y-6">
+            <Tabs
+              value={activeWorkbench}
+              activationMode="manual"
+              onValueChange={handleWorkbenchChange}
+              className="space-y-6"
+            >
+              <section
+                aria-label="Specialised workbenches directory"
+                className="rounded-xl border border-border-default bg-elevated p-5 shadow-sm space-y-5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border-default pb-4">
+                  <div className="space-y-1">
+                    <h2 className="text-base font-semibold text-fg-primary flex items-center gap-2">
+                      <Wrench className="w-4 h-4 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                      Specialised Workbenches
+                    </h2>
+                    <p className="text-xs text-fg-secondary">
+                      Select a vertical screening or underwriting module below. Every workbench preserves a shareable URL link.
+                    </p>
+                  </div>
+                  <Badge variant="outline" className="font-mono text-xs">
+                    Active: {activeWorkbenchMeta.label}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {PARCEL_WORKBENCH_CATEGORIES.map((category) => {
+                    const categoryItems = PARCEL_WORKBENCHES.filter(
+                      (item) => item.category === category.id
+                    );
+                    const includesOutdoorAdvertising =
+                      OUTDOOR_ADVERTISING_LAUNCHER.category === category.id;
+
+                    return (
+                      <div
+                        key={category.id}
+                        className="rounded-lg border border-border-default bg-canvas p-3.5 space-y-2.5"
+                      >
+                        <h3 className="text-xs font-bold uppercase tracking-wider text-fg-secondary">
+                          {category.label}
+                        </h3>
+                        <div className="flex flex-wrap gap-2">
+                          {categoryItems.map((item) => {
+                            const isSelected = activeWorkbench === item.id;
+                            return (
+                              <button
+                                key={item.id}
+                                type="button"
+                                aria-pressed={isSelected}
+                                data-workbench-id={item.id}
+                                onClick={() => handleWorkbenchChange(item.id)}
+                                className={cn(
+                                  'min-h-[44px] px-3 py-2 rounded-lg border text-xs font-semibold transition-colors inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring',
+                                  isSelected
+                                    ? 'bg-primary-600 text-fg-inverse border-primary-600 shadow-sm'
+                                    : 'bg-elevated text-fg-primary border-border-control hover:bg-muted'
+                                )}
+                              >
+                                {item.label}
+                              </button>
+                            );
+                          })}
+                          {includesOutdoorAdvertising && (
+                            <button
+                              type="button"
+                              disabled={isParcelActionDisabled}
+                              data-workbench-id={OUTDOOR_ADVERTISING_LAUNCHER.id}
+                              onClick={handleLaunchOutdoorAdvertising}
+                              className="min-h-[44px] px-3 py-2 rounded-lg border border-border-control bg-elevated hover:bg-muted text-xs font-semibold text-fg-primary transition-colors inline-flex items-center gap-1.5 cursor-pointer disabled:pointer-events-none disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                            >
+                              <Monitor className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                              <span>{OUTDOOR_ADVERTISING_LAUNCHER.label}</span>
+                              <ArrowUpRight className="w-3.5 h-3.5 text-fg-secondary" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <TabsContent value="str_hospitality" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <StrHospitalityWorkbenchTab
+                    zoningCode={parcelData?.zoning ?? null}
+                    officialRollValue={officialRollValue ?? null}
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
+                    coordinates={
+                      isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                        ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                        : null
+                    }
                   />
                 </Suspense>
-              ) : (
-                <div className="flex flex-col items-start gap-3 py-4">
-                  <h2 className="text-base font-semibold text-fg-primary">
-                    Workspace Collaboration Requires Sign-In
-                  </h2>
-                  <p className="text-sm text-fg-secondary max-w-xl">
-                    Sign in to attach notes, documents, and Google Workspace assets to this parcel.
-                  </p>
-                  <Link
-                    to="/sign-in"
-                    state={signInState}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
-                  >
-                    <LogIn className="w-4 h-4" aria-hidden="true" />
-                    Sign in to open Workspace
-                  </Link>
-                </div>
-              )}
+              </TabsContent>
+              <TabsContent value="social_facility" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <SocialFacilityWorkbenchTab
+                    zoningCode={parcelData?.zoning ?? null}
+                    parcelAreaM2={parcelData?.properties?.SHAPE_Area ?? null}
+                    coordinates={
+                      isValidCoordinate(parcelData?.center?.lat, parcelData?.center?.lng)
+                        ? [parcelData!.center!.lng, parcelData!.center!.lat]
+                        : null
+                    }
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="energy_compliance" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <EnergyComplianceWorkbenchTab
+                    parcelId={parcelId || parcelData?.id || 'unknown'}
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
+                    zoningCode={parcelData?.zoning ?? null}
+                    parcelAreaM2={
+                      typeof parcelData?.properties?.SHAPE_Area === 'number'
+                        ? parcelData.properties.SHAPE_Area
+                        : null
+                    }
+                    coordinates={
+                      parcelData?.center &&
+                      Number.isFinite(parcelData.center.lng) &&
+                      Number.isFinite(parcelData.center.lat)
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : null
+                    }
+                    roofPolygonCoordinates={
+                      parcelData?.geometry?.type === 'Polygon' &&
+                      Array.isArray(parcelData.geometry.coordinates)
+                        ? (parcelData.geometry.coordinates as [number, number][][])
+                        : parcelData?.geometry?.type === 'MultiPolygon' &&
+                            Array.isArray(parcelData.geometry.coordinates?.[0])
+                          ? (parcelData.geometry.coordinates[0] as [number, number][][])
+                          : undefined
+                    }
+                    officialRollValue={officialRollValue ?? null}
+                    monthlyRatesZar={fy2025Rates?.monthlyPropertyRatesZar ?? null}
+                    isAuthenticated={isAuthenticated}
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="pbsa_student" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <PbsaStudentWorkbenchTab
+                    parcelId={parcelId ?? null}
+                    zoningCode={parcelData?.zoning ?? null}
+                    officialRollValue={officialRollValue ?? null}
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
+                    origin={
+                      parcelData?.center &&
+                      Number.isFinite(parcelData.center.lng) &&
+                      Number.isFinite(parcelData.center.lat)
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : parcelData?.centroidLng && parcelData?.centroidLat
+                          ? [parcelData.centroidLng, parcelData.centroidLat]
+                          : null
+                    }
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="liquor_siting" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <LiquorSitingWorkbench
+                    parcelId={parcelData?.id ?? parcelId ?? null}
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
+                    zoningCode={parcelData?.zoning ?? null}
+                    coordinates={
+                      parcelData?.center
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : null
+                    }
+                    officialRollValue={officialRollValue ?? null}
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="energy_wheeling" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-64" />}>
+                  <EnergyWheelingSummaryPanel
+                    coordinates={
+                      parcelData?.center
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : null
+                    }
+                    erfNumber={parcelData?.erfNumber ?? null}
+                    suburb={parcelData?.allotmentArea ?? null}
+                    parcelSg26={parcelData?.id ?? null}
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="tax_udz" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <UdzTaxSimulatorStudio
+                    feature={parcelData}
+                    coord={
+                      parcelData?.center
+                        ? [parcelData.center.lng, parcelData.center.lat]
+                        : parcelData?.centroidLng && parcelData?.centroidLat
+                        ? [parcelData.centroidLng, parcelData.centroidLat]
+                        : undefined
+                    }
+                    onNavigateMapZone={() => navigate('/app/map', { state: { activateLayers: ['cct-udz-boundary'] } })}
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="bulk_services_dc" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <BulkServicesDcEstimator
+                    parcel={
+                      parcelData
+                        ? {
+                            erfNumber: parcelData.erfNumber,
+                            suburb: parcelData.suburb,
+                            allotmentArea: parcelData.allotmentArea,
+                            zoning: parcelData.zoning,
+                            areaSqm: parcelData.properties?.SHAPE_Area,
+                          }
+                        : null
+                    }
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="inclusionary" className="mt-0 space-y-6 bg-elevated rounded-lg border border-border-default p-6 shadow-sm">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <InclusionaryIncentiveCalculator
+                    parcel={
+                      parcelData
+                        ? {
+                            erfNumber: parcelData.erfNumber,
+                            suburb: parcelData.suburb,
+                            allotmentArea: parcelData.allotmentArea,
+                            zoning: parcelData.zoning,
+                            areaSqm: parcelData.properties?.SHAPE_Area ?? parcelData.areaSqm ?? null,
+                            coordinates:
+                              parcelData.center &&
+                              typeof parcelData.center.lng === 'number' &&
+                              typeof parcelData.center.lat === 'number'
+                                ? [parcelData.center.lng, parcelData.center.lat]
+                                : typeof parcelData.centroidLng === 'number' &&
+                                    typeof parcelData.centroidLat === 'number'
+                                  ? [parcelData.centroidLng, parcelData.centroidLat]
+                                  : null,
+                          }
+                        : null
+                    }
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="future_ml" className="mt-0 space-y-6">
+                <Suspense fallback={<TabPanelSkeleton heightClass="h-80" />}>
+                  <FutureValuationMLPanel
+                    parcelData={parcelData}
+                    currentValuation={valuation?.estimatedValue ?? officialRollValue ?? undefined}
+                    zoning={parcelData?.zoning}
+                    suburb={parcelData?.allotmentArea}
+                    areaSqm={parcelData?.properties?.SHAPE_Area}
+                  />
+                </Suspense>
+              </TabsContent>
+              <TabsContent value="workspace" className="mt-0 space-y-6 bg-surface-50 rounded-lg border border-surface-200 p-6 shadow-sm">
+                {isAuthenticated ? (
+                  <Suspense fallback={<TabPanelSkeleton heightClass="h-72" />}>
+                    <PropertyWorkspacePanel 
+                      parcel={parcelData} 
+                      valuation={valuation}
+                      risk={propertyRisk}
+                    />
+                  </Suspense>
+                ) : (
+                  <div className="flex flex-col items-start gap-3 py-4">
+                    <h2 className="text-base font-semibold text-fg-primary">
+                      Workspace Collaboration Requires Sign-In
+                    </h2>
+                    <p className="text-sm text-fg-secondary max-w-xl">
+                      Sign in to attach notes, documents, and Google Workspace assets to this parcel.
+                    </p>
+                    <Link
+                      to="/sign-in"
+                      state={signInState}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-primary-600 px-4 py-2 text-sm font-semibold text-white hover:bg-primary-700 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+                    >
+                      <LogIn className="w-4 h-4" aria-hidden="true" />
+                      Sign in to open Workspace
+                    </Link>
+                  </div>
+                )}
+              </TabsContent>
+            </Tabs>
           </TabsContent>
           </>
           )}

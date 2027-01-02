@@ -55,6 +55,8 @@
  *   - 2026-12-30: Wired Studio 9 (Pre-Screening) to StudioScreeningPanel with
  *     editable proposal form, numeric bounds validation, abortable POST
  *     /api/planning/parcel/:id/pre-screen execution, and parcel-switch reset.
+ *   - 2027-01-01: Accepted both locationState.selectedErf and legacy focusErf so
+ *     parcel context is preserved on Planning Studio handoffs.
  *
  * AI AGENT NOTES:
  *   - All spatial references adhere to EPSG:4326 [lng, lat] with Null Island rejected.
@@ -247,9 +249,9 @@ export const PlanningPage: React.FC = () => {
   const { toast } = useToast();
 
   const locationState = location.state as
-    | { selectedErf?: ParcelRecord; initialTab?: StudioTab }
+    | { selectedErf?: ParcelRecord; focusErf?: ParcelRecord; initialTab?: StudioTab }
     | null;
-  const incomingErf = locationState?.selectedErf;
+  const incomingErf = locationState?.selectedErf ?? locationState?.focusErf;
 
   const resolvedInitialTab = useMemo<StudioTab>(() => {
     const stateTab = locationState?.initialTab;
