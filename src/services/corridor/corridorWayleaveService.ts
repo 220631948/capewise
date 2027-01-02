@@ -17,11 +17,20 @@
  *   - Query COCT_ODP_LAYERS.addressPoints and COCT_ODP_LAYERS.roadCenterline
  *     within the corridor bbox to compute homes passed and homes passed per km.
  *   - Intersect corridor buffer against COCT_ODP_LAYERS.railway,
- *     COCT_AGOL_LAYERS.wetlands, COCT_ODP_LAYERS.heritage, and
- *     COCT_ODP_LAYERS.electricitySubstations with overlap counts, nearest
- *     boundary distances, conflict markers, bounded ArcGIS pagination,
- *     esapqa <-> citymaps failover, and fail-closed 'unverified'/'truncated'
- *     status on error or transfer-limit truncation.
+ *     COCT_AGOL_LAYERS.wetlands, COCT_AGOL_LAYERS.floodLinesAndRiskAreas,
+ *     COCT_ODP_LAYERS.heritage, and COCT_ODP_LAYERS.electricitySubstations
+ *     with overlap counts, nearest boundary distances, conflict markers,
+ *     bounded ArcGIS pagination, esapqa <-> citymaps failover, and fail-closed
+ *     'unverified'/'truncated' status on error or transfer-limit truncation.
+ *   - Evaluate deterministic statutory triggers: NHRA Section 38(1)(a) (> 300 m
+ *     linear development NID), province-wide NHRA heritage applicability (never
+ *     blanket heritage-clear outside mapped ODP_SPLIT_3/3 polygons), NEMA
+ *     Listing Notice 1 (GN R983 Activities 12 & 19, >= 32 m watercourse/flood
+ *     buffer), and NWA Section 21(c)/(i) (GN 509 of 2016, 500 m wetland
+ *     regulated area).
+ *   - Emit explicit unscreened coverage gap entries for underground municipal
+ *     utilities and non-municipal road authorities, plus canonical fail-closed
+ *     incompleteLayerCount / truncatedLayerCount / unverifiedLayerCount counts.
  *   - Scrub corridor payloads via scrubParcelData before any LLM summarization.
  *
  * ARCHITECTURE ROLE:
@@ -51,6 +60,12 @@
  *           conflict checks, conflict markers, timestamps, and disclaimer
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added deterministic statutory trigger engine (NHRA Section
+ *     38(1)(a) > 300 m, province-wide NHRA advisory, NEMA 32 m buffer, NWA
+ *     500 m wetland proximity), COCT_AGOL_LAYERS.floodLinesAndRiskAreas,
+ *     renamed Mapped Wetlands (CoCT), explicit unscreened utility/road-authority
+ *     gaps, and canonical fail-closed incompleteLayerCount/truncatedLayerCount/
+ *     unverifiedLayerCount summary counts.
  *   - 2026-12-31: Added bounded ArcGIS resultOffset pagination, CoCT failover via
  *     fetchWithCoctFailover, fail-closed 'truncated' statuses, and true polygon
  *     boundary distance calculation.
@@ -104,12 +119,35 @@ export type CorridorLngLat = readonly [number, number];
 export type WayleaveConflictLayerKey =
   | 'railway'
   | 'wetlands'
+  | 'floodLinesAndRiskAreas'
   | 'heritage'
   | 'electricitySubstations';
 
-export type WayleaveLayerStatus = 'conflict' | 'clear' | 'unverified' | 'truncated';
+export type WayleaveLayerStatus = 'conflict' | 'clear' | 'advisory' | 'unverified' | 'truncated';
 
 export type CorridorDensityStatus = 'verified' | 'unverified' | 'truncated';
+
+export type StatutoryTriggerStatus = 'triggered' | 'advisory' | 'unverified';
+
+export interface CorridorStatutoryTrigger {
+  id: 'nhra-s38-1-a' | 'nhra-province-wide' | 'nema-32m-watercourse' | 'nwa-500m-wetland';
+  statute: string;
+  authority: string;
+  status: StatutoryTriggerStatus;
+  title: string;
+  summary: string;
+  thresholdMeters: number | null;
+  measuredMeters: number | null;
+}
+
+export interface UnscreenedCoverageGap {
+  key: 'undergroundMunicipalUtilities' | 'nonMunicipalRoadAuthorities';
+  label: string;
+  category: 'underground_utilities' | 'road_authorities';
+  status: 'not_screened';
+  scope: string;
+  requiredAction: string;
+}
 
 export interface CorridorConflictMarker {
   layerKey: WayleaveConflictLayerKey;
@@ -131,6 +169,7 @@ export interface WayleaveLayerCheck {
   markers: CorridorConflictMarker[];
   retrievedAt: string;
   errorReason: string | null;
+  advisoryNote?: string | null;
 }
 
 export interface CorridorGeometryResult {
@@ -163,6 +202,11 @@ export interface CorridorWayleaveScreeningResult {
   conflictMarkers: CorridorConflictMarker[];
   hasAnyConflict: boolean;
   hasUnverifiedLayers: boolean;
+  incompleteLayerCount: number;
+  truncatedLayerCount: number;
+  unverifiedLayerCount: number;
+  statutoryTriggers: CorridorStatutoryTrigger[];
+  unscreenedCoverage: readonly UnscreenedCoverageGap[];
   retrievedAt: string;
   disclaimer: string;
 }
@@ -177,10 +221,36 @@ export interface CorridorScreeningDeps {
 export const DEFAULT_CORRIDOR_HALF_WIDTH_METERS = 15;
 export const MAX_CORRIDOR_HALF_WIDTH_METERS = 5_000;
 export const MAX_ARCGIS_PAGES_PER_LAYER = 5;
+export const NHRA_SECTION_38_LINEAR_THRESHOLD_METERS = 300;
+export const NEMA_WATERCOURSE_BUFFER_METERS = 32;
+export const NWA_WETLAND_REGULATED_AREA_METERS = 500;
 const DEFAULT_TIMEOUT_MS = 8_000;
 
 export const CORRIDOR_WAYLEAVE_DISCLAIMER =
   'ADVISORY WAYLEAVE SCREENING ONLY: Preliminary GIS screening against City of Cape Town open datasets. Not an approved City of Cape Town Wayleave Management System permit, utility clearance, or Professional Land Surveyor (PLS) certified plan.';
+
+export const WAYLEAVE_UNSCREENED_COVERAGE_GAPS: readonly UnscreenedCoverageGap[] = Object.freeze([
+  {
+    key: 'undergroundMunicipalUtilities',
+    label: 'Underground Municipal Utilities',
+    category: 'underground_utilities',
+    status: 'not_screened',
+    scope:
+      'Water mains, sewer pipelines, stormwater culverts, MV/HV electricity cables, and third-party fibre ducts',
+    requiredAction:
+      'Obtain City of Cape Town Wayleave Management System (WMS) service plans, Eskom/CoCT cable records, and on-site GPR or trial-hole detection before excavation.',
+  },
+  {
+    key: 'nonMunicipalRoadAuthorities',
+    label: 'Non-Municipal Road Authorities',
+    category: 'road_authorities',
+    status: 'not_screened',
+    scope:
+      'Western Cape Provincial Roads (Department of Infrastructure) and SANRAL national road reserves',
+    requiredAction:
+      'Confirm road-authority proclamation status and apply separately to Western Cape Government or SANRAL where the route crosses non-municipal reserves.',
+  },
+]);
 
 interface ConflictLayerSpec {
   key: WayleaveConflictLayerKey;
@@ -189,6 +259,7 @@ interface ConflictLayerSpec {
   url: string;
   labelFields: readonly string[];
   maxRecords: number;
+  minQueryBufferMeters?: number;
 }
 
 export const WAYLEAVE_CONFLICT_LAYER_SPECS: readonly ConflictLayerSpec[] = Object.freeze([
@@ -202,11 +273,30 @@ export const WAYLEAVE_CONFLICT_LAYER_SPECS: readonly ConflictLayerSpec[] = Objec
   },
   {
     key: 'wetlands',
-    label: 'Wetlands & Watercourses',
+    label: 'Mapped Wetlands (CoCT)',
     datasetName: 'CoCT Wetlands (AGOL Wetlands/0)',
     url: COCT_AGOL_LAYERS.wetlands.url,
     labelFields: ['WETLAND_NAME', 'NAME', 'CBA_CAT', 'SYSTEM', 'OBJECTID'],
     maxRecords: 200,
+    minQueryBufferMeters: NWA_WETLAND_REGULATED_AREA_METERS,
+  },
+  {
+    key: 'floodLinesAndRiskAreas',
+    label: 'Flood Lines & Risk Areas',
+    datasetName: 'CoCT Flood Lines & Risk Areas (AGOL Flood_Lines_and_Risk_Areas/0)',
+    url: COCT_AGOL_LAYERS.floodLinesAndRiskAreas.url,
+    labelFields: [
+      'FLOOD_LINE',
+      'FLOODLINE',
+      'RISK_AREA',
+      'RIVER_NAME',
+      'NAME',
+      'DESC_',
+      'TYPE',
+      'OBJECTID',
+    ],
+    maxRecords: 200,
+    minQueryBufferMeters: NEMA_WATERCOURSE_BUFFER_METERS,
   },
   {
     key: 'heritage',
@@ -609,11 +699,35 @@ function extractFeatureLabel(
   return `${fallbackPrefix} #${index + 1}`;
 }
 
+function computeStatutoryBuffer(
+  geometry: CorridorGeometryResult,
+  minMeters: number,
+): { bufferFeature: Feature<Polygon | MultiPolygon>; bbox: Wgs84Bbox } {
+  if (geometry.halfWidthMeters >= minMeters) {
+    return { bufferFeature: geometry.bufferFeature, bbox: geometry.bbox };
+  }
+  const buffered = turfBuffer(geometry.lineFeature, minMeters, { units: 'meters' });
+  if (
+    !buffered ||
+    (buffered.geometry.type !== 'Polygon' && buffered.geometry.type !== 'MultiPolygon')
+  ) {
+    return { bufferFeature: geometry.bufferFeature, bbox: geometry.bbox };
+  }
+  const bufferFeature = buffered as Feature<Polygon | MultiPolygon>;
+  const rawBbox = turfBbox(bufferFeature);
+  return {
+    bufferFeature,
+    bbox: [rawBbox[0], rawBbox[1], rawBbox[2], rawBbox[3]],
+  };
+}
+
 /**
  * Screens a linear trench corridor against CoCT address points, road centerlines,
- * and registered wayleave conflict layers (railway, wetlands, heritage,
- * electricity substations). Any failed or timed-out conflict layer is marked
- * 'unverified' instead of 'clear'.
+ * registered wayleave conflict layers (railway, mapped wetlands, flood lines &
+ * risk areas, heritage overlay, electricity substations), and deterministic NHRA /
+ * NEMA / NWA statutory triggers. Any failed or timed-out conflict layer is marked
+ * 'unverified' instead of 'clear', and heritage outside mapped ODP_SPLIT_3/3
+ * polygons is marked 'advisory' (never blanket 'clear').
  */
 export async function screenCorridorWayleave(
   input: CorridorWayleaveScreeningInput,
@@ -623,16 +737,32 @@ export async function screenCorridorWayleave(
   const retrievedAt = new Date(nowMs).toISOString();
   const geometry = computeCorridorGeometry(input.coordinates, input.halfWidthMeters);
 
+  // Statutory environmental buffers (minimum 32 m for NEMA Listing Notice 1 and
+  // 500 m for NWA Section 21(c)/(i) wetland regulated area) run regardless of
+  // how narrow the user's trench corridor half-width is.
+  const nemaBuffer = computeStatutoryBuffer(geometry, NEMA_WATERCOURSE_BUFFER_METERS);
+  const nwaWetlandBuffer = computeStatutoryBuffer(geometry, NWA_WETLAND_REGULATED_AREA_METERS);
+
   const fetchImpl = deps.fetchImpl ?? fetch;
   const useProxy = deps.useProxy ?? (typeof window !== 'undefined' && !deps.fetchImpl);
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const queryDeps = { fetchImpl, useProxy, timeoutMs, nowMs };
 
+  const resolveLayerQueryBbox = (spec: ConflictLayerSpec): Wgs84Bbox => {
+    if (spec.minQueryBufferMeters === NWA_WETLAND_REGULATED_AREA_METERS) {
+      return nwaWetlandBuffer.bbox;
+    }
+    if (spec.minQueryBufferMeters === NEMA_WATERCOURSE_BUFFER_METERS) {
+      return nemaBuffer.bbox;
+    }
+    return geometry.bbox;
+  };
+
   const [addressRes, roadRes, ...conflictResults] = await Promise.all([
     fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.addressPoints.url, geometry.bbox, 1000, queryDeps),
     fetchArcGisGeoJsonLayer(COCT_ODP_LAYERS.roadCenterline.url, geometry.bbox, 500, queryDeps),
     ...WAYLEAVE_CONFLICT_LAYER_SPECS.map((spec) =>
-      fetchArcGisGeoJsonLayer(spec.url, geometry.bbox, spec.maxRecords, queryDeps),
+      fetchArcGisGeoJsonLayer(spec.url, resolveLayerQueryBbox(spec), spec.maxRecords, queryDeps),
     ),
   ]);
 
@@ -691,9 +821,14 @@ export async function screenCorridorWayleave(
     roadError = 'reason' in roadRes ? roadRes.reason : 'Road centerline layer request failed';
   }
 
-  // 3. Wayleave conflict screening across the 4 registered layers
+  // 3. Wayleave conflict screening across the 5 registered layers + statutory environmental buffer pass
   const conflicts: WayleaveLayerCheck[] = [];
   const allConflictMarkers: CorridorConflictMarker[] = [];
+
+  let nema32mHitCount = 0;
+  let nema32mNearestMeters: number | null = null;
+  let nwa500mHitCount = 0;
+  let nwa500mNearestMeters: number | null = null;
 
   for (let i = 0; i < WAYLEAVE_CONFLICT_LAYER_SPECS.length; i += 1) {
     const spec = WAYLEAVE_CONFLICT_LAYER_SPECS[i];
@@ -712,6 +847,7 @@ export async function screenCorridorWayleave(
         markers: [],
         retrievedAt,
         errorReason: 'reason' in layerRes ? layerRes.reason : 'Upstream layer request failed',
+        advisoryNote: null,
       });
       continue;
     }
@@ -737,6 +873,58 @@ export async function screenCorridorWayleave(
         nearestDistanceMeters = distanceMeters;
       }
 
+      // Statutory environmental buffer pass (NEMA >= 32 m for wetlands & flood lines;
+      // NWA 500 m regulated area for wetlands).
+      if (spec.key === 'wetlands' || spec.key === 'floodLinesAndRiskAreas') {
+        let withinNema32m = intersects;
+        if (!withinNema32m) {
+          try {
+            withinNema32m = turfBooleanIntersects(nemaBuffer.bufferFeature, feature);
+          } catch {
+            withinNema32m = false;
+          }
+        }
+        if (
+          !withinNema32m &&
+          distanceMeters !== null &&
+          distanceMeters <= NEMA_WATERCOURSE_BUFFER_METERS
+        ) {
+          withinNema32m = true;
+        }
+        if (withinNema32m) {
+          nema32mHitCount += 1;
+          const d = distanceMeters ?? 0;
+          if (nema32mNearestMeters === null || d < nema32mNearestMeters) {
+            nema32mNearestMeters = d;
+          }
+        }
+      }
+
+      if (spec.key === 'wetlands') {
+        let withinNwa500m = intersects;
+        if (!withinNwa500m) {
+          try {
+            withinNwa500m = turfBooleanIntersects(nwaWetlandBuffer.bufferFeature, feature);
+          } catch {
+            withinNwa500m = false;
+          }
+        }
+        if (
+          !withinNwa500m &&
+          distanceMeters !== null &&
+          distanceMeters <= NWA_WETLAND_REGULATED_AREA_METERS
+        ) {
+          withinNwa500m = true;
+        }
+        if (withinNwa500m) {
+          nwa500mHitCount += 1;
+          const d = distanceMeters ?? 0;
+          if (nwa500mNearestMeters === null || d < nwa500mNearestMeters) {
+            nwa500mNearestMeters = d;
+          }
+        }
+      }
+
       if (intersects) {
         overlapCount += 1;
         const anchor = extractFeatureAnchor(feature);
@@ -754,8 +942,21 @@ export async function screenCorridorWayleave(
       }
     }
 
+    // Align heritage verdicts with heritageLookup.ts:L118 — NHRA applies province-wide
+    // and corridors outside mapped ODP_SPLIT_3/3 polygons are never blanket heritage-clear.
     const layerStatus: WayleaveLayerStatus =
-      overlapCount > 0 ? 'conflict' : layerRes.truncated ? 'truncated' : 'clear';
+      overlapCount > 0
+        ? 'conflict'
+        : layerRes.truncated
+          ? 'truncated'
+          : spec.key === 'heritage'
+            ? 'advisory'
+            : 'clear';
+
+    const advisoryNote =
+      spec.key === 'heritage' && layerStatus === 'advisory'
+        ? 'No mapped HPOZ overlap; NHRA applies province-wide (never heritage-clear)'
+        : null;
 
     conflicts.push({
       key: spec.key,
@@ -771,8 +972,125 @@ export async function screenCorridorWayleave(
       errorReason: layerRes.truncated
         ? 'Upstream record limit reached; partial coverage'
         : null,
+      advisoryNote,
     });
   }
+
+  // 4. Deterministic statutory trigger evaluation
+  const statutoryTriggers: CorridorStatutoryTrigger[] = [];
+
+  // 4a. NHRA Section 38(1)(a): linear development exceeding 300 m
+  if (geometry.trenchLengthMeters > NHRA_SECTION_38_LINEAR_THRESHOLD_METERS) {
+    statutoryTriggers.push({
+      id: 'nhra-s38-1-a',
+      statute: 'NHRA Section 38(1)(a)',
+      authority: 'Heritage Western Cape (HWC)',
+      status: 'triggered',
+      title: 'NHRA Section 38(1)(a) — Linear Development > 300 m',
+      summary: `Corridor length (${Math.round(geometry.trenchLengthMeters).toLocaleString()} m) exceeds the 300 m statutory threshold for linear developments. Submit a Notice of Intent to Develop (NID) to Heritage Western Cape before construction.`,
+      thresholdMeters: NHRA_SECTION_38_LINEAR_THRESHOLD_METERS,
+      measuredMeters: Math.round(geometry.trenchLengthMeters),
+    });
+  }
+
+  // 4b. Province-wide NHRA rule (aligned with heritageLookup.ts:L118)
+  const heritageLayer = conflicts.find((c) => c.key === 'heritage');
+  statutoryTriggers.push({
+    id: 'nhra-province-wide',
+    statute: 'NHRA (Act 25 of 1999)',
+    authority: 'Heritage Western Cape (HWC)',
+    status:
+      heritageLayer?.status === 'conflict'
+        ? 'triggered'
+        : heritageLayer?.status === 'unverified' || heritageLayer?.status === 'truncated'
+          ? 'unverified'
+          : 'advisory',
+    title: 'Province-Wide Heritage Screening (NHRA)',
+    summary:
+      heritageLayer?.status === 'conflict'
+        ? `Route intersects ${heritageLayer.overlapCount} mapped Heritage Protection Overlay Zone feature(s). HWC and City of Cape Town Heritage Resources Management sign-off is required.`
+        : heritageLayer?.status === 'unverified' || heritageLayer?.status === 'truncated'
+          ? 'Mapped HPOZ overlay could not be completely verified. NHRA applies province-wide (structures >60 years, archaeological/palaeontological sites) and sites are never heritage-clear.'
+          : 'No mapped HPOZ polygon overlap detected, but NHRA applies province-wide (structures >60 years, graves, archaeological sites) — corridors are never blanket heritage-clear.',
+    thresholdMeters: null,
+    measuredMeters: heritageLayer?.nearestDistanceMeters ?? null,
+  });
+
+  // 4c. NEMA Listing Notice 1 (GN R983 Activities 12 & 19 — 32 m watercourse / flood buffer)
+  const wetlandsLayer = conflicts.find((c) => c.key === 'wetlands');
+  const floodLayer = conflicts.find((c) => c.key === 'floodLinesAndRiskAreas');
+  const envLayersIncomplete =
+    wetlandsLayer?.status === 'unverified' ||
+    wetlandsLayer?.status === 'truncated' ||
+    wetlandsLayer?.truncated === true ||
+    floodLayer?.status === 'unverified' ||
+    floodLayer?.status === 'truncated' ||
+    floodLayer?.truncated === true;
+
+  if (nema32mHitCount > 0) {
+    statutoryTriggers.push({
+      id: 'nema-32m-watercourse',
+      statute: 'NEMA Listing Notice 1 (GN R983 Activities 12 & 19)',
+      authority: 'Western Cape DEA&DP',
+      status: 'triggered',
+      title: 'NEMA 32 m Watercourse & Flood-Risk Proximity',
+      summary: `${nema32mHitCount} mapped wetland or flood-risk feature(s) lie within the 32 m NEMA statutory buffer (nearest ${nema32mNearestMeters ?? 0} m from centerline). Basic Assessment / environmental authorisation screening is required even where trench width is narrower than 32 m.`,
+      thresholdMeters: NEMA_WATERCOURSE_BUFFER_METERS,
+      measuredMeters: nema32mNearestMeters,
+    });
+  } else if (envLayersIncomplete) {
+    statutoryTriggers.push({
+      id: 'nema-32m-watercourse',
+      statute: 'NEMA Listing Notice 1 (GN R983 Activities 12 & 19)',
+      authority: 'Western Cape DEA&DP',
+      status: 'unverified',
+      title: 'NEMA 32 m Watercourse & Flood-Risk Proximity',
+      summary:
+        'Mapped wetlands or flood-line layers were incomplete or unavailable; 32 m NEMA watercourse proximity cannot be ruled out without manual verification.',
+      thresholdMeters: NEMA_WATERCOURSE_BUFFER_METERS,
+      measuredMeters: null,
+    });
+  }
+
+  // 4d. NWA Section 21(c) & (i) (GN 509 of 2016 — 500 m wetland regulated area)
+  const wetlandsIncomplete =
+    wetlandsLayer?.status === 'unverified' ||
+    wetlandsLayer?.status === 'truncated' ||
+    wetlandsLayer?.truncated === true;
+
+  if (nwa500mHitCount > 0) {
+    statutoryTriggers.push({
+      id: 'nwa-500m-wetland',
+      statute: 'NWA Section 21(c) & (i) (GN 509 of 2016)',
+      authority: 'Department of Water and Sanitation (DWS) / BOCMA',
+      status: 'triggered',
+      title: 'NWA 500 m Wetland Regulated Area Proximity',
+      summary: `${nwa500mHitCount} mapped CoCT wetland feature(s) fall within 500 m of the corridor (nearest ${nwa500mNearestMeters ?? 0} m). Water Use Authorisation (General Authorisation or WULA) risk assessment is required under GN 509 of 2016.`,
+      thresholdMeters: NWA_WETLAND_REGULATED_AREA_METERS,
+      measuredMeters: nwa500mNearestMeters,
+    });
+  } else if (wetlandsIncomplete) {
+    statutoryTriggers.push({
+      id: 'nwa-500m-wetland',
+      statute: 'NWA Section 21(c) & (i) (GN 509 of 2016)',
+      authority: 'Department of Water and Sanitation (DWS) / BOCMA',
+      status: 'unverified',
+      title: 'NWA 500 m Wetland Regulated Area Proximity',
+      summary:
+        'Mapped CoCT wetlands layer was incomplete or unavailable; 500 m NWA wetland proximity cannot be ruled out.',
+      thresholdMeters: NWA_WETLAND_REGULATED_AREA_METERS,
+      measuredMeters: null,
+    });
+  }
+
+  // 5. Canonical fail-closed summary counts
+  const unverifiedLayerCount = conflicts.filter((c) => c.status === 'unverified').length;
+  const truncatedLayerCount = conflicts.filter(
+    (c) => c.status === 'truncated' || c.truncated,
+  ).length;
+  const incompleteLayerCount = conflicts.filter(
+    (c) => c.status === 'unverified' || c.status === 'truncated' || c.truncated,
+  ).length;
 
   return {
     corridorName: input.corridorName?.trim() || 'Proposed Trench Corridor',
@@ -792,9 +1110,12 @@ export async function screenCorridorWayleave(
       homesPassedStatus === 'truncated' ||
       roadStatus === 'unverified' ||
       roadStatus === 'truncated' ||
-      conflicts.some(
-        (c) => c.status === 'unverified' || c.status === 'truncated' || c.truncated,
-      ),
+      incompleteLayerCount > 0,
+    incompleteLayerCount,
+    truncatedLayerCount,
+    unverifiedLayerCount,
+    statutoryTriggers,
+    unscreenedCoverage: WAYLEAVE_UNSCREENED_COVERAGE_GAPS,
     retrievedAt,
     disclaimer: CORRIDOR_WAYLEAVE_DISCLAIMER,
   };
@@ -808,6 +1129,10 @@ export function scrubCorridorSummaryForLlm(
   result: CorridorWayleaveScreeningResult,
   extraContext?: Record<string, unknown>,
 ): Record<string, unknown> {
+  const activeStatutoryTriggerCount = result.statutoryTriggers.filter(
+    (t) => t.status === 'triggered',
+  ).length;
+
   const payload = {
     corridorName: result.corridorName,
     trenchLengthMeters: result.geometry.trenchLengthMeters,
@@ -818,6 +1143,24 @@ export function scrubCorridorSummaryForLlm(
     homesPassedStatus: result.homesPassedStatus,
     roadSegmentCount: result.roadSegmentCount,
     roadStatus: result.roadStatus,
+    incompleteLayerCount: result.incompleteLayerCount,
+    truncatedLayerCount: result.truncatedLayerCount,
+    unverifiedLayerCount: result.unverifiedLayerCount,
+    statutoryTriggerCount: activeStatutoryTriggerCount,
+    statutoryTriggers: result.statutoryTriggers.map((t) => ({
+      id: t.id,
+      statute: t.statute,
+      authority: t.authority,
+      status: t.status,
+      thresholdMeters: t.thresholdMeters,
+      measuredMeters: t.measuredMeters,
+    })),
+    unscreenedCoverage: result.unscreenedCoverage.map((gap) => ({
+      key: gap.key,
+      label: gap.label,
+      status: gap.status,
+      scope: gap.scope,
+    })),
     conflicts: result.conflicts.map((c) => ({
       layer: c.key,
       label: c.label,
@@ -827,6 +1170,7 @@ export function scrubCorridorSummaryForLlm(
       nearestDistanceMeters: c.nearestDistanceMeters,
       retrievedAt: c.retrievedAt,
       errorReason: c.errorReason,
+      advisoryNote: c.advisoryNote ?? null,
     })),
     retrievedAt: result.retrievedAt,
     disclaimer: result.disclaimer,

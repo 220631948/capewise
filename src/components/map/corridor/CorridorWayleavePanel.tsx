@@ -5,9 +5,11 @@
  *   Compact, lazy-loaded linear corridor trenching and wayleave conflict
  *   screening panel for /app/map. Allows fibre planners and civil engineers
  *   to draw a trench polyline, adjust corridor half-width in meters, inspect
- *   trench length, homes-passed density, and per-layer wayleave conflict
- *   checks (railway, wetlands, heritage, electricity substations), and export
- *   a projected corridor alignment DXF.
+ *   trench length, homes-passed density, deterministic NHRA/NEMA/NWA statutory
+ *   triggers, per-layer wayleave conflict checks (railway, mapped wetlands,
+ *   flood lines & risk areas, heritage overlay, electricity substations), and
+ *   explicit unscreened utility / road-authority coverage gaps, and export a
+ *   projected corridor alignment DXF.
  *
  * RESPONSIBILITIES:
  *   - Trigger DrawControl polyline mode ('line') and display active route metrics.
@@ -37,6 +39,10 @@
  *   Output: draw/rescreen/clear callbacks and projected DXF file download
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added statutory triggers block (NHRA 300 m, province-wide
+ *     NHRA, NEMA 32 m, NWA 500 m), non-clear heritage advisory badge,
+ *     unscreened utility/road-authority disclosure block, and unified
+ *     incompleteLayerCount display.
  *   - 2026-12-31: Added CorridorB2BUpgradeCard showing Team, Enterprise, and
  *     prepaid credit packs from planCatalog.ts linking to /pilot and /pricing.
  *   - 2026-12-31: Added 'truncated' warning badge, partial-coverage conflict indicator,
@@ -55,11 +61,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   Download,
+  EyeOff,
   HelpCircle,
+  Info,
   Loader2,
   PenTool,
   RefreshCw,
   Route,
+  Scale,
+  ShieldAlert,
   Trash2,
   X,
 } from 'lucide-react';
@@ -69,6 +79,7 @@ import { downloadBlob } from '@/utils/blobDownload';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
   type CorridorLngLat,
+  type CorridorStatutoryTrigger,
   type CorridorWayleaveScreeningResult,
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
@@ -128,10 +139,40 @@ function StatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
       </span>
     );
   }
+  if (layer.status === 'advisory') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-info/40 bg-state-info/10 px-2 py-0.5 text-[11px] font-semibold text-state-info shrink-0">
+        <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+        No mapped overlap
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1 rounded-md border border-state-success/30 bg-state-success/10 px-2 py-0.5 text-[11px] font-semibold text-state-success shrink-0">
       <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
       Clear
+    </span>
+  );
+}
+
+function PanelTriggerBadge({ status }: { status: CorridorStatutoryTrigger['status'] }) {
+  if (status === 'triggered') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-state-error/30 bg-state-error/10 px-1.5 py-0.5 text-[10px] font-semibold text-state-error shrink-0">
+        Triggered
+      </span>
+    );
+  }
+  if (status === 'unverified') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded border border-state-warning/40 bg-state-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-state-warning shrink-0">
+        Unverified
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded border border-state-info/40 bg-state-info/10 px-1.5 py-0.5 text-[10px] font-semibold text-state-info shrink-0">
+      Advisory
     </span>
   );
 }
@@ -414,6 +455,21 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
               </div>
             </div>
 
+            {/* Partial Verification Banner */}
+            {result.hasUnverifiedLayers && (
+              <div
+                data-testid="panel-partial-verification"
+                className="flex items-start gap-2 rounded-xl border border-state-warning/40 bg-state-warning/10 px-3 py-2 text-[11px] text-state-warning"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  {result.incompleteLayerCount > 0
+                    ? `Partial verification: ${result.incompleteLayerCount} conflict layer${result.incompleteLayerCount === 1 ? '' : 's'} incomplete (${[result.truncatedLayerCount > 0 ? `${result.truncatedLayerCount} truncated` : null, result.unverifiedLayerCount > 0 ? `${result.unverifiedLayerCount} unverified` : null].filter(Boolean).join(', ')}).`
+                    : 'Partial verification: address or road density layer incomplete.'}
+                </span>
+              </div>
+            )}
+
             {/* Per-Layer Wayleave Conflict Table */}
             <div className="rounded-xl border border-border-default bg-canvas divide-y divide-border-default">
               <div className="flex items-center justify-between px-3 py-2">
@@ -423,6 +479,9 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                 <span className="font-mono text-[11px] text-fg-secondary">
                   {result.conflicts.filter((c) => c.status === 'conflict').length}/
                   {result.conflicts.length} flagged
+                  {result.incompleteLayerCount > 0
+                    ? ` · ${result.incompleteLayerCount} incomplete`
+                    : ''}
                 </span>
               </div>
               {result.conflicts.map((layer) => (
@@ -443,15 +502,73 @@ export const CorridorWayleavePanel: React.FC<CorridorWayleavePanelProps> = ({
                             ? layer.nearestDistanceMeters !== null
                               ? `Nearest: ${layer.nearestDistanceMeters} m · Partial coverage`
                               : 'Partial coverage — minimum count'
-                            : layer.nearestDistanceMeters !== null
-                              ? `Nearest: ${layer.nearestDistanceMeters} m`
-                              : 'No features in corridor bbox'}
+                            : layer.status === 'advisory' && layer.advisoryNote
+                              ? layer.advisoryNote
+                              : layer.nearestDistanceMeters !== null
+                                ? `Nearest: ${layer.nearestDistanceMeters} m`
+                                : 'No mapped features in corridor'}
                     </div>
                   </div>
                   <StatusBadge layer={layer} />
                 </div>
               ))}
             </div>
+
+            {/* Statutory Triggers (NHRA / NEMA / NWA) */}
+            {result.statutoryTriggers.length > 0 && (
+              <div
+                data-testid="panel-statutory-triggers"
+                className="rounded-xl border border-border-default bg-canvas divide-y divide-border-default"
+              >
+                <div className="flex items-center justify-between px-3 py-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-secondary">
+                    <Scale className="h-3.5 w-3.5 text-primary-600 dark:text-primary-400" aria-hidden="true" />
+                    Statutory Triggers
+                  </span>
+                  <span className="font-mono text-[11px] text-fg-secondary">
+                    {result.statutoryTriggers.filter((t) => t.status === 'triggered').length} active
+                  </span>
+                </div>
+                {result.statutoryTriggers.map((trigger) => (
+                  <div key={trigger.id} className="px-3 py-2 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-semibold text-fg-primary">
+                        {trigger.statute}
+                      </span>
+                      <PanelTriggerBadge status={trigger.status} />
+                    </div>
+                    <p className="text-[11px] text-fg-secondary leading-snug">
+                      {trigger.summary}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Explicit Unscreened Coverage Gaps */}
+            {result.unscreenedCoverage.length > 0 && (
+              <div
+                data-testid="panel-unscreened-coverage"
+                className="rounded-xl border border-state-warning/40 bg-state-warning/5 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-fg-primary">
+                    <EyeOff className="h-3.5 w-3.5 text-state-warning shrink-0" aria-hidden="true" />
+                    Not Screened
+                  </span>
+                  <span className="rounded border border-state-warning/40 bg-state-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-state-warning">
+                    Off-platform required
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {result.unscreenedCoverage.map((gap) => (
+                    <div key={gap.key} className="text-[11px] leading-snug text-fg-secondary">
+                      <strong className="text-fg-primary">{gap.label}:</strong> {gap.scope}.
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* DXF Export Controls */}
             <div className="rounded-xl border border-border-default bg-canvas p-3 space-y-2">

@@ -14,9 +14,11 @@
  *   - Render Cape Town corridor presets and an EPSG:4326 LineString input
  *     validated through validateCorridorLineString()
  *   - Link to /app/map for interactive polyline drawing
- *   - Display free aggregate trench length, homes passed, and four
- *     conflict layer badges (railway, wetlands, heritage, substations)
- *     preserving fail-closed 'unverified' semantics
+ *   - Display free aggregate trench length, homes passed, five conflict layer
+ *     badges (railway, mapped wetlands, flood lines & risk areas, heritage
+ *     overlay, substations), deterministic NHRA/NEMA/NWA statutory triggers,
+ *     and explicit unscreened underground utility / road-authority coverage
+ *     gaps while preserving unified fail-closed incomplete layer accounting
  *   - Blur itemized conflict markers, nearest distances, and BoQ metrics
  *     (homes passed per km, road segments, reserve area) behind an inline
  *     work-email form posting to POST /api/leads/interest
@@ -46,6 +48,10 @@
  *   Output: CorridorWayleaveScreeningResult + POST /api/leads/interest lead submission
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added statutory trigger section (NHRA 300 m, province-wide
+ *     NHRA, NEMA 32 m, NWA 500 m), flood-risk layer badge, non-clear heritage
+ *     advisory badge, unscreened utility/road-authority disclosure block, and
+ *     unified fail-closed incomplete/truncated layer counts.
  *   - 2026-12-31: Initial public /wayleave-screener launch with blurred teaser
  *     and B2B lead gate.
  *
@@ -63,7 +69,9 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  EyeOff,
   HelpCircle,
+  Info,
   Link as LinkIcon,
   Loader2,
   Lock,
@@ -71,6 +79,7 @@ import {
   Map as MapIcon,
   RefreshCw,
   Route,
+  Scale,
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
@@ -80,6 +89,7 @@ import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
   DEFAULT_CORRIDOR_HALF_WIDTH_METERS,
   screenCorridorWayleave,
+  type CorridorStatutoryTrigger,
   type CorridorWayleaveScreeningResult,
   type WayleaveLayerCheck,
 } from '@/services/corridor/corridorWayleaveService';
@@ -137,10 +147,43 @@ function LayerStatusBadge({ layer }: { layer: WayleaveLayerCheck }) {
       </span>
     );
   }
+  if (layer.status === 'advisory') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-info/40 bg-state-info/10 px-2.5 py-1 text-xs font-semibold text-state-info">
+        <Info className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        No mapped overlap
+      </span>
+    );
+  }
   return (
     <span className="inline-flex items-center gap-1 rounded-md border border-state-success/30 bg-state-success/10 px-2.5 py-1 text-xs font-semibold text-state-success">
       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       Clear
+    </span>
+  );
+}
+
+function StatutoryTriggerBadge({ status }: { status: CorridorStatutoryTrigger['status'] }) {
+  if (status === 'triggered') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-error/30 bg-state-error/10 px-2 py-0.5 text-[11px] font-semibold text-state-error shrink-0">
+        <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+        Triggered
+      </span>
+    );
+  }
+  if (status === 'unverified') {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning shrink-0">
+        <HelpCircle className="h-3 w-3 shrink-0" aria-hidden="true" />
+        Unverified
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md border border-state-info/40 bg-state-info/10 px-2 py-0.5 text-[11px] font-semibold text-state-info shrink-0">
+      <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+      Statutory advisory
     </span>
   );
 }
@@ -276,12 +319,22 @@ export const WayleaveScreenerPage: React.FC = () => {
   const conflictLayerCount = result
     ? result.conflicts.filter((c) => c.status === 'conflict').length
     : 0;
-  const unverifiedLayerCount = result
-    ? result.conflicts.filter((c) => c.status === 'unverified').length
+  const incompleteLayerCount = result ? result.incompleteLayerCount : 0;
+  const truncatedLayerCount = result ? result.truncatedLayerCount : 0;
+  const unverifiedLayerCount = result ? result.unverifiedLayerCount : 0;
+  const activeStatutoryTriggerCount = result
+    ? result.statutoryTriggers.filter((t) => t.status === 'triggered').length
     : 0;
   const reserveAreaM2 = result
     ? Math.round(result.geometry.trenchLengthMeters * result.geometry.halfWidthMeters * 2)
     : null;
+
+  const incompleteBreakdown = [
+    truncatedLayerCount > 0 ? `${truncatedLayerCount} truncated` : null,
+    unverifiedLayerCount > 0 ? `${unverifiedLayerCount} unverified` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   return (
     <div className="min-h-screen bg-canvas text-fg-primary py-10 px-4 sm:px-6 lg:px-8">
@@ -310,9 +363,10 @@ export const WayleaveScreenerPage: React.FC = () => {
             Cape Town Corridor Wayleave &amp; Homes-Passed Screener
           </h1>
           <p className="text-sm sm:text-base text-fg-secondary leading-relaxed max-w-3xl">
-            Estimate geodesic trench length, aggregate homes passed, and preliminary City of Cape
-            Town wayleave conflict risk across railway reserves, wetlands, heritage overlays, and
-            electricity substations — no sign-in required.
+            Estimate geodesic trench length, aggregate homes passed, deterministic NHRA and NEMA
+            statutory triggers, and preliminary City of Cape Town wayleave conflict risk across
+            railway reserves, mapped wetlands, flood lines, heritage overlays, and electricity
+            substations — no sign-in required.
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
@@ -494,8 +548,8 @@ export const WayleaveScreenerPage: React.FC = () => {
                 )}
               </button>
               <span className="text-xs text-fg-secondary">
-                Queries City of Cape Town open address, railway, wetland, heritage, and substation
-                layers.
+                Queries City of Cape Town open address, railway, wetland, flood-line, heritage, and
+                substation layers plus NHRA / NEMA / NWA statutory thresholds.
               </span>
             </div>
           </form>
@@ -530,10 +584,14 @@ export const WayleaveScreenerPage: React.FC = () => {
                   </p>
                 </div>
                 {result.hasUnverifiedLayers && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-state-warning/40 bg-state-warning/10 px-3 py-1 text-xs font-semibold text-state-warning">
+                  <span
+                    data-testid="partial-verification-badge"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-state-warning/40 bg-state-warning/10 px-3 py-1 text-xs font-semibold text-state-warning"
+                  >
                     <ShieldAlert className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    Partial verification ({unverifiedLayerCount} conflict layer
-                    {unverifiedLayerCount === 1 ? '' : 's'} unverified)
+                    {incompleteLayerCount > 0
+                      ? `Partial verification (${incompleteLayerCount} conflict layer${incompleteLayerCount === 1 ? '' : 's'} incomplete${incompleteBreakdown ? `: ${incompleteBreakdown}` : ''})`
+                      : 'Partial verification (address or road layer incomplete)'}
                   </span>
                 )}
               </div>
@@ -609,17 +667,20 @@ export const WayleaveScreenerPage: React.FC = () => {
                   >
                     {conflictLayerCount}/{result.conflicts.length}
                   </div>
-                  <div className="mt-0.5 text-xs text-fg-secondary">
-                    {unverifiedLayerCount > 0
-                      ? `${unverifiedLayerCount} layer(s) unverified — fail-closed`
+                  <div
+                    data-testid="metric-conflict-subtext"
+                    className="mt-0.5 text-xs text-fg-secondary"
+                  >
+                    {incompleteLayerCount > 0
+                      ? `${incompleteLayerCount} layer(s) incomplete (${incompleteBreakdown}) — partial verification`
                       : conflictLayerCount > 0
                         ? 'Flagged for municipal wayleave review'
-                        : 'No conflicts detected in verified layers'}
+                        : 'No mapped overlaps in screened surface layers'}
                   </div>
                 </div>
               </div>
 
-              {/* Four Conflict Layer Status Badges (Free) */}
+              {/* Five Conflict Layer Status Badges (Free) */}
               <div className="grid gap-2.5 sm:grid-cols-2" data-testid="conflict-layer-badges">
                 {result.conflicts.map((layer) => (
                   <div
@@ -636,12 +697,103 @@ export const WayleaveScreenerPage: React.FC = () => {
                           ? layer.errorReason || 'Upstream layer unavailable'
                           : layer.status === 'truncated'
                             ? 'Partial (truncated) — record limit reached'
-                            : layer.datasetName}
+                            : layer.status === 'advisory' && layer.advisoryNote
+                              ? layer.advisoryNote
+                              : layer.datasetName}
                       </div>
                     </div>
                     <LayerStatusBadge layer={layer} />
                   </div>
                 ))}
+              </div>
+
+              {/* Statutory Permitting Triggers (NHRA / NEMA / NWA) */}
+              <div
+                data-testid="statutory-triggers-section"
+                className="rounded-xl border border-border-default bg-canvas p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Scale
+                      className="h-4 w-4 text-primary-600 dark:text-primary-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-fg-primary">
+                      Statutory Permitting Triggers
+                    </h3>
+                  </div>
+                  <span className="font-mono text-[11px] text-fg-secondary">
+                    {activeStatutoryTriggerCount} active trigger
+                    {activeStatutoryTriggerCount === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {result.statutoryTriggers.map((trigger) => (
+                    <div
+                      key={trigger.id}
+                      data-testid={`statutory-trigger-${trigger.id}`}
+                      className="rounded-lg border border-border-default bg-elevated p-3 space-y-1"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-fg-primary">
+                          {trigger.title}
+                        </div>
+                        <StatutoryTriggerBadge status={trigger.status} />
+                      </div>
+                      <div className="text-[11px] font-medium text-fg-secondary">
+                        {trigger.statute} · {trigger.authority}
+                      </div>
+                      <p className="text-xs text-fg-secondary leading-relaxed">
+                        {trigger.summary}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Explicit Unscreened Coverage Gaps */}
+              <div
+                data-testid="unscreened-coverage-section"
+                className="rounded-xl border border-state-warning/40 bg-state-warning/5 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <EyeOff
+                      className="h-4 w-4 text-state-warning shrink-0"
+                      aria-hidden="true"
+                    />
+                    <h3 className="text-xs font-bold uppercase tracking-wide text-fg-primary">
+                      Not Screened — Required Off-Platform Clearances
+                    </h3>
+                  </div>
+                  <span className="inline-flex items-center rounded-md border border-state-warning/40 bg-state-warning/10 px-2 py-0.5 text-[11px] font-semibold text-state-warning">
+                    Not screened
+                  </span>
+                </div>
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {result.unscreenedCoverage.map((gap) => (
+                    <div
+                      key={gap.key}
+                      data-testid={`unscreened-gap-${gap.key}`}
+                      className="rounded-lg border border-border-default bg-canvas p-3 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-fg-primary">
+                          {gap.label}
+                        </span>
+                        <span className="inline-flex items-center rounded border border-state-warning/40 bg-state-warning/10 px-1.5 py-0.5 text-[10px] font-semibold text-state-warning shrink-0">
+                          Not screened
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-fg-secondary leading-snug">
+                        <strong className="text-fg-primary">Scope:</strong> {gap.scope}
+                      </p>
+                      <p className="text-[11px] text-fg-secondary leading-snug">
+                        {gap.requiredAction}
+                      </p>
+                    </div>
+                  ))}
+                </div>
               </div>
             </section>
 

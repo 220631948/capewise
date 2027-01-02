@@ -22,6 +22,10 @@
  *   - ../../../registry/gisEndpoints (resetCoctFailoverState)
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added unit tests for NHRA Section 38(1)(a) > 300 m triggers,
+ *     non-clear province-wide heritage advisory status, NEMA 32 m & NWA 500 m
+ *     statutory buffers, floodLinesAndRiskAreas integration, Mapped Wetlands
+ *     (CoCT) label, unscreened coverage gaps, and canonical fail-closed counts.
  *   - 2026-12-31: Added pagination, fail-closed truncation, CoCT failover, and
  *     polygon boundary distance unit tests.
  * ============================================================
@@ -33,11 +37,13 @@ import { resetCoctFailoverState } from '../../../registry/gisEndpoints';
 import {
   CORRIDOR_WAYLEAVE_DISCLAIMER,
   MAX_ARCGIS_PAGES_PER_LAYER,
+  WAYLEAVE_CONFLICT_LAYER_SPECS,
   computeCorridorGeometry,
   screenCorridorWayleave,
   scrubCorridorSummaryForLlm,
   validateCorridorLineString,
 } from '../corridorWayleaveService';
+import { WAYLEAVE_CORRIDOR_PRESETS } from '../../../utils/wayleaveScreenerHelpers';
 
 // ~1.0 km north-south residential street trench in Rondebosch / Claremont, Cape Town (WGS84 [lng, lat])
 const CAPE_TOWN_CORRIDOR: ReadonlyArray<readonly [number, number]> = [
@@ -197,10 +203,15 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.equal(rail?.overlapCount, 1);
     assert.equal(rail?.nearestDistanceMeters, 0);
     assert.equal(wetlands?.status, 'clear');
-    assert.equal(heritage?.status, 'clear');
+    assert.equal(wetlands?.label, 'Mapped Wetlands (CoCT)');
+    assert.equal(heritage?.status, 'advisory');
+    assert.match(heritage?.advisoryNote ?? '', /never heritage-clear/i);
     assert.equal(sub?.status, 'conflict');
     assert.equal(sub?.overlapCount, 1);
     assert.equal(res.conflictMarkers.length, 2);
+    assert.equal(res.incompleteLayerCount, 0);
+    assert.equal(res.truncatedLayerCount, 0);
+    assert.equal(res.unverifiedLayerCount, 0);
   });
 
   it('marks failing or timed-out conflict layers as unverified rather than clear', async () => {
@@ -263,6 +274,12 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.equal('titleDeedNumber' in scrubbed, false);
     assert.equal(scrubbed.safeTag, 'corridor-review');
     assert.equal(scrubbed.disclaimer, CORRIDOR_WAYLEAVE_DISCLAIMER);
+    assert.equal(scrubbed.incompleteLayerCount, 0);
+    assert.equal(scrubbed.truncatedLayerCount, 0);
+    assert.equal(scrubbed.unverifiedLayerCount, 0);
+    assert.equal(scrubbed.statutoryTriggerCount, 1);
+    assert.ok(Array.isArray(scrubbed.statutoryTriggers));
+    assert.ok(Array.isArray(scrubbed.unscreenedCoverage));
   });
 
   it('paginates multi-page resultOffset responses for both top-level and properties.exceededTransferLimit', async () => {
@@ -449,6 +466,9 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
     assert.equal(heritage?.truncated, true);
     assert.equal(sub?.status, 'clear');
     assert.equal(sub?.truncated, false);
+    assert.equal(res.truncatedLayerCount, 3);
+    assert.equal(res.unverifiedLayerCount, 0);
+    assert.equal(res.incompleteLayerCount, 3);
   });
 
   it('fails over from esapqa.capetown.gov.za to citymaps.capetown.gov.za on HTTP 503 (direct and proxied)', async () => {
@@ -563,5 +583,146 @@ describe('corridorWayleaveService — homes passed & wayleave conflict screening
         wetlands.nearestDistanceMeters <= 22,
       `Expected nearestDistanceMeters ~20 m, got ${wetlands?.nearestDistanceMeters}`,
     );
+
+    // Even with a 15 m trench half-width, a wetland ~20 m away must trigger both
+    // the 32 m NEMA Listing Notice 1 buffer and the 500 m NWA regulated area.
+    const nemaTrigger = res.statutoryTriggers.find((t) => t.id === 'nema-32m-watercourse');
+    const nwaTrigger = res.statutoryTriggers.find((t) => t.id === 'nwa-500m-wetland');
+    assert.equal(nemaTrigger?.status, 'triggered');
+    assert.equal(nwaTrigger?.status, 'triggered');
+  });
+
+  it('triggers NHRA Section 38(1)(a) for every preset (> 300 m) and omits it for short corridors (<= 300 m)', async () => {
+    const emptyFetch: typeof fetch = async () =>
+      makeJsonResponse({ type: 'FeatureCollection', features: [] });
+
+    for (const preset of WAYLEAVE_CORRIDOR_PRESETS) {
+      const res = await screenCorridorWayleave(
+        {
+          coordinates: preset.coordinates,
+          halfWidthMeters: preset.halfWidthMeters,
+          corridorName: preset.name,
+        },
+        { fetchImpl: emptyFetch, useProxy: false },
+      );
+      const nhra38 = res.statutoryTriggers.find((t) => t.id === 'nhra-s38-1-a');
+      assert.ok(nhra38, `Preset ${preset.id} (> 300 m) must emit NHRA Section 38(1)(a) trigger`);
+      assert.equal(nhra38.status, 'triggered');
+      assert.match(nhra38.summary, /Notice of Intent to Develop \(NID\)/i);
+      assert.match(nhra38.authority, /Heritage Western Cape/i);
+
+      const heritage = res.conflicts.find((c) => c.key === 'heritage');
+      assert.equal(heritage?.status, 'advisory');
+    }
+
+    // Short ~150 m corridor must NOT trigger NHRA Section 38(1)(a)
+    const shortCorridor: ReadonlyArray<readonly [number, number]> = [
+      [18.4700, -33.9600],
+      [18.4700, -33.9613],
+    ];
+    const shortRes = await screenCorridorWayleave(
+      { coordinates: shortCorridor, halfWidthMeters: 15, corridorName: 'Short Lateral' },
+      { fetchImpl: emptyFetch, useProxy: false },
+    );
+    assert.ok(shortRes.geometry.trenchLengthMeters < 300);
+    assert.equal(
+      shortRes.statutoryTriggers.find((t) => t.id === 'nhra-s38-1-a'),
+      undefined,
+    );
+    // Province-wide NHRA advisory still applies
+    assert.equal(
+      shortRes.statutoryTriggers.find((t) => t.id === 'nhra-province-wide')?.status,
+      'advisory',
+    );
+  });
+
+  it('integrates floodLinesAndRiskAreas, evaluates NEMA 32 m & NWA 500 m buffers on a 15 m corridor, and lists unscreened utilities/roads', async () => {
+    assert.ok(
+      WAYLEAVE_CONFLICT_LAYER_SPECS.some((s) => s.key === 'floodLinesAndRiskAreas'),
+      'WAYLEAVE_CONFLICT_LAYER_SPECS must include floodLinesAndRiskAreas',
+    );
+    assert.equal(
+      WAYLEAVE_CONFLICT_LAYER_SPECS.find((s) => s.key === 'wetlands')?.label,
+      'Mapped Wetlands (CoCT)',
+    );
+
+    // Flood line polygon ~25 m east of centerline (outside 15 m trench, inside 32 m NEMA buffer)
+    // Wetland polygon ~250 m east of centerline (outside 32 m NEMA, inside 500 m NWA buffer)
+    const floodPolygon = {
+      type: 'Feature',
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [18.47027, -33.9610],
+            [18.4710, -33.9610],
+            [18.4710, -33.9630],
+            [18.47027, -33.9630],
+            [18.47027, -33.9610],
+          ],
+        ],
+      },
+      properties: { FLOOD_LINE: '1:50 Year Floodline' },
+    };
+    const wetland250m = {
+      type: 'Feature',
+      geometry: {
+        type: 'Point',
+        coordinates: [18.4727, -33.9645],
+      },
+      properties: { WETLAND_NAME: '250m Proximity Wetland' },
+    };
+
+    const queriedBboxes: Record<string, number[]> = {};
+    const mockFetch: typeof fetch = async (input) => {
+      const url = new URL(String(input));
+      const geom = url.searchParams.get('geometry');
+      if (url.href.includes('Flood_Lines_and_Risk_Areas/FeatureServer/0/query')) {
+        if (geom) queriedBboxes.flood = geom.split(',').map(Number);
+        return makeJsonResponse({ type: 'FeatureCollection', features: [floodPolygon] });
+      }
+      if (url.href.includes('Wetlands/FeatureServer/0/query')) {
+        if (geom) queriedBboxes.wetlands = geom.split(',').map(Number);
+        return makeJsonResponse({ type: 'FeatureCollection', features: [wetland250m] });
+      }
+      return makeJsonResponse({ type: 'FeatureCollection', features: [] });
+    };
+
+    const res = await screenCorridorWayleave(
+      { coordinates: CAPE_TOWN_CORRIDOR, halfWidthMeters: 15 },
+      { fetchImpl: mockFetch, useProxy: false },
+    );
+
+    const flood = res.conflicts.find((c) => c.key === 'floodLinesAndRiskAreas');
+    assert.ok(flood, 'Result must include floodLinesAndRiskAreas layer check');
+    assert.equal(flood.label, 'Flood Lines & Risk Areas');
+    assert.ok(
+      flood.nearestDistanceMeters !== null && flood.nearestDistanceMeters <= 32,
+      `Expected flood line within 32 m, got ${flood.nearestDistanceMeters}`,
+    );
+
+    // Query bbox for wetlands must expand to >= 500 m even for a 15 m trench
+    assert.ok(queriedBboxes.wetlands && queriedBboxes.wetlands[2] - 18.47 > 0.004);
+    assert.ok(queriedBboxes.flood && queriedBboxes.flood[2] - 18.47 > 0.0003);
+
+    const nemaTrigger = res.statutoryTriggers.find((t) => t.id === 'nema-32m-watercourse');
+    const nwaTrigger = res.statutoryTriggers.find((t) => t.id === 'nwa-500m-wetland');
+    assert.equal(nemaTrigger?.status, 'triggered');
+    assert.equal(nwaTrigger?.status, 'triggered');
+    assert.ok(
+      nwaTrigger.measuredMeters !== null &&
+        nwaTrigger.measuredMeters > 200 &&
+        nwaTrigger.measuredMeters <= 500,
+    );
+
+    // Explicit unscreened coverage gaps
+    const utilitiesGap = res.unscreenedCoverage.find(
+      (g) => g.key === 'undergroundMunicipalUtilities',
+    );
+    const roadsGap = res.unscreenedCoverage.find((g) => g.key === 'nonMunicipalRoadAuthorities');
+    assert.equal(utilitiesGap?.status, 'not_screened');
+    assert.match(utilitiesGap?.scope ?? '', /water.*sewer.*stormwater.*electricity.*fibre/i);
+    assert.equal(roadsGap?.status, 'not_screened');
+    assert.match(roadsGap?.scope ?? '', /Western Cape Provincial Roads.*SANRAL/i);
   });
 });
