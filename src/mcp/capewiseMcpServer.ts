@@ -69,6 +69,9 @@
  *   - 2026-12-31: Routed createMcpParcelLookup, search_parcels, get_property_dossier,
  *     gemini_area_summary, and all capewise:// resource templates through the shared
  *     live-first cadastre resolver with fail-closed demo gating.
+ *   - 2027-01-01: Wrapped MCP engineDeps.geocoder fetch with createToolEgressFetch +
+ *     resolveHost against configured geocoder hosts so osm_geocoder enforces DNS SSRF
+ *     protection in MCP sessions.
  *
  * AI AGENT NOTES:
  *   - Coordinates must strictly adhere to WGS84 EPSG:4326 [longitude, latitude]
@@ -101,7 +104,10 @@ import {
   queryCCTZoningByCoords,
   searchCCTParcels,
 } from '../source_connectors/cctOpenDataClient.ts';
-import { createAgentGeocoderAdapter } from '../server/services/geocodingAdapter.ts';
+import {
+  createAgentGeocoderAdapter,
+  resolveGeocoderConfig,
+} from '../server/services/geocodingAdapter.ts';
 import {
   DEMO_CADASTRE_PROVENANCE_FIELDS,
   listGatedDemoParcels,
@@ -847,6 +853,24 @@ export function createCapewiseMcpServerWithDeps(
     : `mcp-${crypto.randomUUID()}`;
   let sessionBudgetRemainingCent = DEFAULT_MCP_BUDGET_CAP_CENT;
 
+  const geocoderEgressFetch: typeof fetch = async (input, init) => {
+    const allowedHosts: string[] = [];
+    try {
+      const cfg = resolveGeocoderConfig(runtimeEnv);
+      if (cfg.openCage?.hostname) allowedHosts.push(cfg.openCage.hostname);
+      if (cfg.nominatim?.hostname) allowedHosts.push(cfg.nominatim.hostname);
+    } catch {
+      // Unconfigured geocoder fails closed inside createToolEgressFetch (empty allowlist).
+    }
+    const guardedFetch = createToolEgressFetch({
+      toolName: 'osm_geocoder',
+      allowedHosts,
+      baseFetch,
+      resolveHost,
+    });
+    return guardedFetch(input, init);
+  };
+
   const engineDeps: AgentEngineDeps = {
     fetch: baseFetch,
     resolveHost,
@@ -854,7 +878,10 @@ export function createCapewiseMcpServerWithDeps(
     newId: () => crypto.randomUUID(),
     parcelLookup: createMcpParcelLookup(resolverDeps),
     bylawRagSearch: deps?.bylawRagSearch ?? defaultBylawRagSearch,
-    geocoder: createAgentGeocoderAdapter({ fetchImpl: baseFetch }),
+    geocoder: createAgentGeocoderAdapter({
+      fetchImpl: geocoderEgressFetch,
+      env: runtimeEnv,
+    }),
   };
 
   // ==========================================================================
