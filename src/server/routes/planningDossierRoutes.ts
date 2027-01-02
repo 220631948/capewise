@@ -611,6 +611,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
       actorId?: string;
     } | null = null;
     let isProvincialFarmRequest = false;
+    let isLiquorSitingRequest = false;
+    let isSignagePrescreenRequest = false;
 
     try {
       const { tenantId } = await resolvePlanningTenant(req);
@@ -630,8 +632,8 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
         raw.jurisdictionMode === 'provincial_farm' ||
         raw.isProvincialFarm === true ||
         Boolean(raw.PRCL_KEY || raw.prclKey || raw.FARM_NAME || raw.farmName);
-      const isLiquorSitingRequest = raw.reportType === 'liquor_siting_dossier';
-      const isSignagePrescreenRequest = raw.reportType === 'signage_prescreen_dossier';
+      isLiquorSitingRequest = raw.reportType === 'liquor_siting_dossier';
+      isSignagePrescreenRequest = raw.reportType === 'signage_prescreen_dossier';
 
       let coordLng = 0;
       let coordLat = 0;
@@ -1721,8 +1723,11 @@ export function createPlanningDossierHandler(deps: PlanningDossierDependencies):
           code: err.code,
         });
       }
-      if (isProvincialFarmRequest && err instanceof SealPersistenceError) {
-        console.error('[SEAL] Failed to persist provincial farm report seal to Firestore:', err.cause ?? err);
+      if (
+        (isProvincialFarmRequest || isLiquorSitingRequest || isSignagePrescreenRequest) &&
+        err instanceof SealPersistenceError
+      ) {
+        console.error('[SEAL] Failed to persist dossier report seal to Firestore:', err.cause ?? err);
         return res.status(503).json({
           success: false,
           error: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',

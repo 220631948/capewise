@@ -37,6 +37,8 @@
  *   - @/utils/feasibilityDossierBuilder (buildBaseFeasibilityDossierPayload)
  *
  * CHANGE NOTES:
+ *   - 2026-12-30: Authenticated browser compile requests in buildDossierPdfDocument
+ *     via fetchWithAuthRetry so Bearer tokens are attached to POST /dossier/compile.
  *   - 2026-12-30: Decoupled Tier 2 Page 2 rendering from payload.statutoryEnvelope so
  *     unzoned parcels still render Page 2 with an explicit amber verification-required
  *     callout, Section 42 departures/hard blockers, opportunity scoring, data-driven

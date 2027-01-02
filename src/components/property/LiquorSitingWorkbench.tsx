@@ -16,9 +16,11 @@
  *   - Surface explicit per-layer attestation badges (ATTESTED, UNVERIFIED,
  *     TIMED_OUT, UNKNOWN_COVERAGE, ERROR) and block false-clear approvals
  *     whenever any required layer is unverified
- *   - Export a cryptographically sealed WCLA Public-Interest Siting Dossier
- *     PDF via POST /api/planning/dossier/generate (server-side sealing and
- *     ledger registration) with actionable error recovery
+ *   - Request a server-sealed WCLA Public-Interest Siting Dossier PDF via
+ *     POST /api/planning/dossier/generate (reportType: 'liquor_siting_dossier')
+ *     for entitled workspace users with actionable error recovery, or open
+ *     CommercialSnapshotCheckoutModal pre-selected to TIER_3_LIQUOR_SITING when
+ *     unentitled or quota-exhausted
  *   - Display statutory disclaimer stating results are indicative intelligence
  *     and do not replace a zoning certificate, DLO report, or WCLA adjudication
  *
@@ -33,19 +35,23 @@
  * DEPENDENCIES:
  *   - @/services/permitwise/LiquorComplianceService
  *   - @/services/permitwise/LiquorSensitiveSiteScreener
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/contexts/AuthContext (useOptionalAuth)
+ *   - @/utils/apiConfig (fetchWithAuthRetry, resolveApiUrl)
  *   - @/utils/blobDownload (downloadBlob)
  *   - @/utils/coordinateGuards (extractValidLngLat, NULL_ISLAND_EPSILON_1E4)
  *   - @/utils/dossierExportErrors (mapDossierExportError)
+ *   - Lazy modal import: @/components/commercial/CommercialSnapshotCheckoutModal
  *
  * DATA FLOW:
  *   Input:  parcelId, erfNumber, suburb, zoningCode, coordinates [lng, lat]
  *   Output: Interactive WCLA siting analysis, 500m proximity table, ward-notice
- *           card, and downloadable server-sealed WCLA siting dossier PDF
+ *           card, and server-sealed WCLA siting dossier PDF or checkout modal
  *
  * CHANGE NOTES:
  *   - 2027-01-01: Routed sealed PDF export through POST /api/planning/dossier/generate
- *     via fetchWithAuthRetry and removed browser-local seal digest generation.
+ *     via fetchWithAuthRetry with mapDossierExportError recovery and preserved
+ *     CommercialSnapshotCheckoutModal (TIER_3_LIQUOR_SITING) on unentitled or
+ *     402 QUOTA_EXHAUSTED responses.
  *   - 2026-12-31: Initial creation for Western Cape liquor licensing siting workbench.
  *
  * AI AGENT NOTES:
@@ -55,7 +61,7 @@
  * ============================================================
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Building2,
@@ -84,10 +90,26 @@ import {
 } from '@/services/permitwise/LiquorSensitiveSiteScreener';
 import type { LayerAttestation } from '@/services/permitwise/PermitWiseScreeningOrchestrator';
 import { extractValidLngLat, NULL_ISLAND_EPSILON_1E4 } from '@/utils/coordinateGuards';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { downloadBlob } from '@/utils/blobDownload';
 import { mapDossierExportError, type DossierExportErrorPayload } from '@/utils/dossierExportErrors';
+import { useOptionalAuth } from '@/contexts/AuthContext';
 import { cn } from '@/lib/utils';
+
+const CommercialSnapshotCheckoutModal = lazy(() =>
+  import('@/components/commercial/CommercialSnapshotCheckoutModal').then((m) => ({
+    default: m.CommercialSnapshotCheckoutModal,
+  })),
+);
+
+function decodeBase64PdfBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
+}
 
 export interface LiquorSitingWorkbenchProps {
   parcelId: string | null;
@@ -195,6 +217,9 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
   coordinates,
   officialRollValue,
 }) => {
+  const auth = useOptionalAuth();
+  const user = auth?.user ?? null;
+
   const [licenceType, setLicenceType] = useState<LiquorLicenceType>('on_consumption');
   const [venueSubtype, setVenueSubtype] = useState<LiquorVenueSubtype>('restaurant_bar');
   const [closingHour24, setClosingHour24] = useState<number>(23);
@@ -208,6 +233,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
   const [exportStatusMessage, setExportStatusMessage] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [lastSealShortCode, setLastSealShortCode] = useState<string | null>(null);
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
 
   const validCoords = useMemo(
     () =>
@@ -283,9 +309,23 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
     setExportError(null);
     setLastSealShortCode(null);
     try {
+      const idToken =
+        user && typeof user.getIdToken === 'function'
+          ? await user.getIdToken().catch(() => null)
+          : null;
+
+      if (!idToken) {
+        setExportStatusMessage(
+          'Sign in with an entitled workspace or complete single-dossier checkout to download a server-sealed WCLA dossier.',
+        );
+        setCheckoutOpen(true);
+        return;
+      }
+
       const requestBody: Record<string, unknown> = {
         reportType: 'liquor_siting_dossier',
-        parcelId: parcelId || `erf-${erfNumber || 'parcel'}`,
+        profile: 'TIER_3_LIQUOR_SITING',
+        parcelId: parcelId || `cct-${erfNumber || 'parcel'}`,
         erfNumber: erfNumber || parcelId || '',
         suburb: suburb || 'Cape Town Metro',
         zoningCode: compliance.normalizedZoneCode || zoningCode || '',
@@ -305,9 +345,12 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
         requestBody.sensitiveScreening = screeningResult;
       }
 
-      const response = await fetchWithAuthRetry('/api/planning/dossier/generate', {
+      const response = await fetchWithAuthRetry(resolveApiUrl('/api/planning/dossier/generate'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
         body: JSON.stringify(requestBody),
       });
 
@@ -321,6 +364,16 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
 
       if (!response.ok) {
         const mapped = mapDossierExportError(response.status, payload);
+        if (
+          response.status === 401 ||
+          response.status === 402 ||
+          response.status === 403 ||
+          payload?.code === 'QUOTA_EXHAUSTED'
+        ) {
+          setExportStatusMessage(mapped.message);
+          setCheckoutOpen(true);
+          return;
+        }
         setExportError(mapped.message);
         return;
       }
@@ -332,14 +385,9 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
         return;
       }
 
-      const binary = atob(payload.pdfBase64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-
+      const pdfBytes = decodeBase64PdfBytes(payload.pdfBase64);
       const safeSlug = (erfNumber || parcelId || 'parcel').replace(/[^a-zA-Z0-9_-]/g, '_');
-      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const blob = new Blob([new Uint8Array(pdfBytes)], { type: 'application/pdf' });
       const filename =
         payload.filename ||
         `CapeWise_WCLA_Liquor_Siting_Dossier_${safeSlug}_${payload.shortCode}.pdf`;
@@ -347,7 +395,7 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
 
       setLastSealShortCode(payload.shortCode);
       setExportStatusMessage(
-        `Sealed WCLA public-interest siting dossier exported (Seal ${payload.shortCode}).`,
+        `Server-sealed WCLA public-interest siting dossier exported (Seal ${payload.shortCode}).`,
       );
     } catch (err) {
       setExportError(
@@ -795,6 +843,33 @@ export const LiquorSitingWorkbench: React.FC<LiquorSitingWorkbenchProps> = ({
         <p className="font-semibold text-fg-primary mb-1">Statutory Disclaimer</p>
         <p>{LIQUOR_STATUTORY_DISCLAIMER}</p>
       </footer>
+
+      {checkoutOpen && (
+        <Suspense fallback={null}>
+          <CommercialSnapshotCheckoutModal
+            isOpen={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            user={user}
+            erfNumber={erfNumber || ''}
+            suburb={suburb || ''}
+            initialProfile="TIER_3_LIQUOR_SITING"
+            initialPrivacyMode="no_pi"
+            metadata={{
+              licenceType,
+              venueSubtype,
+              closingHour24,
+              sundayTradingRequested,
+            }}
+            onComplete={(result) => {
+              setLastSealShortCode(result.shortCode);
+              setExportStatusMessage(
+                `Server-sealed WCLA public-interest siting dossier ready (Seal ${result.shortCode}).`,
+              );
+              setCheckoutOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

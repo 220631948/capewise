@@ -34,6 +34,7 @@
  *     POST /api/register-tenant; refreshed custom claims + navigation to /app/map
  *
  * CHANGE NOTES:
+ *   - 2026-12-31: Added autoComplete="organization" to the workspace name input (#tenantName) for WCAG 2.2 SC 1.3.5.
  *   - 2026-12-31: Consume sessionStorage auth return context (with fallback to
  *     location.state.from, ?returnTo=, ?plan=, and /app/map) via authReturnContext's
  *     resolvePostAuthNavigation, forwarding allowlisted routeState (e.g. selectedErf)
