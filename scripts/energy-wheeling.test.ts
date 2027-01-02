@@ -55,9 +55,19 @@ import {
   recordWheelingQualificationDossier,
 } from '../src/server/routes/dossierVerificationLedger';
 import {
+  createEnergyWheelingRouter,
   handleEnergyWheelingRequest,
   handleWheelingDossierExportRequest,
 } from '../src/server/routes/energyWheelingRoutes';
+import { computeArtifactDigest } from '../src/services/reports/ReportSealEngine';
+import { ReportSealStore } from '../src/services/reports/ReportSealStore';
+import {
+  handleArtifactLookup,
+  handleArtifactVerification,
+} from '../src/services/reports/ReportVerificationService';
+import type { ReportSealRecord } from '../src/services/reports/types';
+import { SubscriptionStore } from '../src/services/billing/SubscriptionStore';
+import type { SubscriptionRecord } from '../src/services/billing/types';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 
 // ---------------------------------------------------------------------------
@@ -549,8 +559,110 @@ describe('Sealed Wheeling Qualification Dossier PDF & Verification Ledger', () =
 });
 
 // ---------------------------------------------------------------------------
-// 7. Express Route Handlers (Auth, Validation, Upstream Fail-Closed, Export)
+// 7. Express Route Handlers (Auth, Tenant Isolation, Fail-Closed Sealing, Quota)
 // ---------------------------------------------------------------------------
+
+function makeAuthedShape(overrides: {
+  uid?: string;
+  email?: string;
+  role?: 'super_admin' | 'tenant_admin' | 'standard_user';
+  isSuperAdmin?: boolean;
+  tenantId?: string | null;
+} = {}) {
+  const uid = overrides.uid ?? 'user-1';
+  const email = overrides.email ?? 'analyst@capewise.co.za';
+  const role = overrides.role ?? 'standard_user';
+  const isSuperAdmin = overrides.isSuperAdmin ?? role === 'super_admin';
+  const tenantId = overrides.tenantId === undefined ? 'tenant-alpha' : overrides.tenantId;
+  return {
+    decodedToken: { uid, email, role, tenantId },
+    identity: {
+      uid,
+      email,
+      role,
+      isSuperAdmin,
+      tenantId,
+    },
+  };
+}
+
+function makeInMemoryFirestore(initialSubscriptions: Record<string, SubscriptionRecord> = {}) {
+  const collections = new Map<string, Map<string, Record<string, unknown>>>();
+  collections.set('report_seals', new Map());
+  const subs = new Map<string, Record<string, unknown>>();
+  for (const [k, v] of Object.entries(initialSubscriptions)) {
+    subs.set(k, { ...v });
+  }
+  collections.set('subscriptions', subs);
+
+  const ensureCol = (name: string) => {
+    let col = collections.get(name);
+    if (!col) {
+      col = new Map();
+      collections.set(name, col);
+    }
+    return col;
+  };
+
+  const makeDocRef = (colName: string, id: string) => ({
+    id,
+    _colName: colName,
+    async get() {
+      const col = ensureCol(colName);
+      const val = col.get(id);
+      return {
+        exists: val !== undefined,
+        id,
+        data: () => (val ? { ...val } : undefined),
+      };
+    },
+    async set(data: Record<string, unknown>, opts?: { merge?: boolean }) {
+      const col = ensureCol(colName);
+      const existing = opts?.merge ? (col.get(id) ?? {}) : {};
+      col.set(id, { ...existing, ...data });
+    },
+    async update(data: Record<string, unknown>) {
+      const col = ensureCol(colName);
+      const existing = col.get(id) ?? {};
+      col.set(id, { ...existing, ...data });
+    },
+  });
+
+  const db = {
+    collection(name: string) {
+      return {
+        doc: (id: string) => makeDocRef(name, id),
+        where: (field: string, _op: string, val: unknown) => ({
+          limit: (n: number) => ({
+            async get() {
+              const col = ensureCol(name);
+              const matches: Array<{ id: string; data: () => Record<string, unknown> }> = [];
+              for (const [docId, docVal] of col.entries()) {
+                if (docVal[field] === val) {
+                  matches.push({ id: docId, data: () => ({ ...docVal }) });
+                  if (matches.length >= n) break;
+                }
+              }
+              return { empty: matches.length === 0, docs: matches };
+            },
+          }),
+        }),
+      };
+    },
+    async runTransaction<T>(fn: (tx: unknown) => Promise<T>): Promise<T> {
+      const tx = {
+        get: (ref: ReturnType<typeof makeDocRef>) => ref.get(),
+        set: (ref: ReturnType<typeof makeDocRef>, data: Record<string, unknown>, opts?: { merge?: boolean }) =>
+          ref.set(data, opts),
+        update: (ref: ReturnType<typeof makeDocRef>, data: Record<string, unknown>) =>
+          ref.update(data),
+      };
+      return await fn(tx);
+    },
+    _collections: collections,
+  };
+  return db;
+}
 
 describe('energyWheelingRoutes handlers', () => {
   beforeEach(() => {
@@ -558,7 +670,7 @@ describe('energyWheelingRoutes handlers', () => {
     clearGridCapacityCache();
   });
 
-  it('rejects unauthenticated requests with 401 and Null Island with 400', async () => {
+  it('rejects unauthenticated requests with 401, missing tenant with 403, and Null Island with 400', async () => {
     const resUnauth = makeMockExpressRes();
     await handleEnergyWheelingRequest(
       { query: { lng: '18.481', lat: '-33.909' } } as unknown as ExpressRequest,
@@ -566,10 +678,34 @@ describe('energyWheelingRoutes handlers', () => {
     );
     assert.equal(resUnauth.getStatus(), 401);
 
+    // Non-super-admin without tenantId must fail closed with 403 TENANT_REQUIRED (never fall back to 'default')
+    const resMissingTenant = makeMockExpressRes();
+    await handleEnergyWheelingRequest(
+      {
+        auth: makeAuthedShape({ tenantId: null }),
+        query: { lng: '18.481', lat: '-33.909' },
+      } as unknown as ExpressRequest,
+      resMissingTenant,
+    );
+    assert.equal(resMissingTenant.getStatus(), 403);
+    assert.equal((resMissingTenant.getPayload() as { code: string }).code, 'TENANT_REQUIRED');
+
+    // Super-admin without tenant claim and without explicit target tenant also fails closed with 403
+    const resSuperNoTenant = makeMockExpressRes();
+    await handleEnergyWheelingRequest(
+      {
+        auth: makeAuthedShape({ role: 'super_admin', isSuperAdmin: true, tenantId: null }),
+        query: { lng: '18.481', lat: '-33.909' },
+      } as unknown as ExpressRequest,
+      resSuperNoTenant,
+    );
+    assert.equal(resSuperNoTenant.getStatus(), 403);
+    assert.equal((resSuperNoTenant.getPayload() as { code: string }).code, 'TENANT_REQUIRED');
+
     const resNullIsland = makeMockExpressRes();
     await handleEnergyWheelingRequest(
       {
-        auth: { tenantId: 'tenant-1' },
+        auth: makeAuthedShape({ tenantId: 'tenant-1' }),
         query: { lng: '0', lat: '0' },
       } as unknown as ExpressRequest,
       resNullIsland,
@@ -581,7 +717,7 @@ describe('energyWheelingRoutes handlers', () => {
     const resOk = makeMockExpressRes();
     await handleEnergyWheelingRequest(
       {
-        auth: { tenantId: 'tenant-1' },
+        auth: makeAuthedShape({ tenantId: 'tenant-1' }),
         query: { lng: '18.481', lat: '-33.909', notifiedMaxDemandKva: '750', hasAmiMeter: 'true' },
       } as unknown as ExpressRequest,
       resOk,
@@ -595,7 +731,7 @@ describe('energyWheelingRoutes handlers', () => {
     const resDown = makeMockExpressRes();
     await handleEnergyWheelingRequest(
       {
-        auth: { tenantId: 'tenant-1' },
+        auth: makeAuthedShape({ tenantId: 'tenant-1' }),
         query: { lng: '18.481', lat: '-33.909' },
       } as unknown as ExpressRequest,
       resDown,
@@ -604,12 +740,175 @@ describe('energyWheelingRoutes handlers', () => {
     assert.equal(resDown.getStatus(), 502);
   });
 
-  it('exports a sealed PDF dossier via POST handler and records it in the verification ledger', async () => {
+  it('rejects POST dossier export with 403 TENANT_REQUIRED when tenant claim is missing', async () => {
+    const db = makeInMemoryFirestore();
+    const res = makeMockExpressRes();
+    await handleWheelingDossierExportRequest(
+      {
+        auth: makeAuthedShape({ tenantId: null }),
+        body: { coordinates: [18.481, -33.909], erfNumber: '9876', suburb: 'Paarden Eiland' },
+      } as unknown as ExpressRequest,
+      res,
+      {
+        fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }),
+        getDb: () => db,
+      },
+    );
+    assert.equal(res.getStatus(), 403);
+    assert.equal((res.getPayload() as { code: string }).code, 'TENANT_REQUIRED');
+    assert.equal(db._collections.get('report_seals')!.size, 0);
+  });
+
+  it('rejects POST dossier export with 402 QUOTA_EXHAUSTED when monthly quota is exhausted or subscription inactive', async () => {
+    let fetchCalled = false;
+    const db = makeInMemoryFirestore({
+      'tenant-alpha': {
+        tenantId: 'tenant-alpha',
+        planId: 'free',
+        status: 'active',
+        currentPeriodStart: new Date(Date.now() - 86_400_000).toISOString(),
+        currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+        exportQuota: 3,
+        exportsUsed: 3,
+        maxUsers: 1,
+        monthlyPriceZar: 0,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    const res = makeMockExpressRes();
+    await handleWheelingDossierExportRequest(
+      {
+        auth: makeAuthedShape({ tenantId: 'tenant-alpha' }),
+        body: { coordinates: [18.481, -33.909], erfNumber: '1234', suburb: 'Cape Town' },
+      } as unknown as ExpressRequest,
+      res,
+      {
+        fetchImpl: async (...args) => {
+          fetchCalled = true;
+          return makeDualFetch({ supplyAuthority: 'CCT' })(...args);
+        },
+        getDb: () => db,
+      },
+    );
+
+    assert.equal(res.getStatus(), 402);
+    assert.equal((res.getPayload() as { code: string }).code, 'QUOTA_EXHAUSTED');
+    assert.equal(fetchCalled, false, 'must block before screening or PDF rendering');
+    assert.equal(db._collections.get('report_seals')!.size, 0, 'must not write any seal');
+  });
+
+  it('fails closed with 503 when Firestore stores are unavailable or throw', async () => {
+    const resNoDb = makeMockExpressRes();
+    await handleWheelingDossierExportRequest(
+      {
+        auth: makeAuthedShape({ tenantId: 'tenant-alpha' }),
+        body: { coordinates: [18.481, -33.909], erfNumber: '1234', suburb: 'Cape Town' },
+      } as unknown as ExpressRequest,
+      resNoDb,
+      {
+        fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }),
+        getDb: () => null,
+      },
+    );
+    assert.equal(resNoDb.getStatus(), 503);
+    assert.equal((resNoDb.getPayload() as { code: string }).code, 'SEAL_PERSISTENCE_UNAVAILABLE');
+
+    let usageRecorded = false;
+    const resSaveFails = makeMockExpressRes();
+    await handleWheelingDossierExportRequest(
+      {
+        auth: makeAuthedShape({ tenantId: 'tenant-alpha' }),
+        body: { coordinates: [18.481, -33.909], erfNumber: '1234', suburb: 'Cape Town' },
+      } as unknown as ExpressRequest,
+      resSaveFails,
+      {
+        fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }),
+        sealStore: {
+          async saveSeal() {
+            throw new Error('Firestore write failed');
+          },
+        },
+        subscriptionStore: {
+          async checkExportEntitlement() {
+            return { allowed: true, remaining: 3, exportsUsed: 0, exportQuota: 3, planId: 'free' };
+          },
+          async recordExportUsage() {
+            usageRecorded = true;
+            return { allowed: true, remaining: 2, exportsUsed: 1, exportQuota: 3, planId: 'free' };
+          },
+        },
+      },
+    );
+    assert.equal(resSaveFails.getStatus(), 503);
+    assert.equal((resSaveFails.getPayload() as { code: string }).code, 'SEAL_PERSISTENCE_UNAVAILABLE');
+    assert.equal(usageRecorded, false, 'must not deduct quota when seal persistence fails');
+  });
+
+  it('rejects POST dossier export with 503 on UPSTREAM_UNAVAILABLE without sealing or deducting quota', async () => {
+    const db = makeInMemoryFirestore({
+      'tenant-alpha': {
+        tenantId: 'tenant-alpha',
+        planId: 'starter',
+        status: 'active',
+        currentPeriodStart: new Date(Date.now() - 86_400_000).toISOString(),
+        currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+        exportQuota: 10,
+        exportsUsed: 1,
+        maxUsers: 3,
+        monthlyPriceZar: 499,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    const res = makeMockExpressRes();
+    await handleWheelingDossierExportRequest(
+      {
+        auth: makeAuthedShape({ tenantId: 'tenant-alpha' }),
+        body: { coordinates: [18.481, -33.909], erfNumber: '9876', suburb: 'Paarden Eiland' },
+      } as unknown as ExpressRequest,
+      res,
+      {
+        fetchImpl: makeDualFetch({ supplyStatus: 503 }),
+        getDb: () => db,
+      },
+    );
+
+    assert.equal(res.getStatus(), 503);
+    assert.equal((res.getPayload() as { code: string }).code, 'UPSTREAM_UNAVAILABLE');
+    assert.equal(db._collections.get('report_seals')!.size, 0, 'no seal written on upstream outage');
+    const sub = db._collections.get('subscriptions')!.get('tenant-alpha') as SubscriptionRecord;
+    assert.equal(sub.exportsUsed, 1, 'no quota deducted on upstream outage');
+  });
+
+  it('exports a sealed PDF dossier, persists pdfBinarySha256 to ReportSealStore, deducts quota after seal, attributes real tenantId, and passes intact/tampered artifact verification', async () => {
+    const db = makeInMemoryFirestore({
+      'tenant-alpha': {
+        tenantId: 'tenant-alpha',
+        planId: 'starter',
+        status: 'active',
+        currentPeriodStart: new Date(Date.now() - 86_400_000).toISOString(),
+        currentPeriodEnd: new Date(Date.now() + 29 * 86_400_000).toISOString(),
+        exportQuota: 10,
+        exportsUsed: 2,
+        maxUsers: 3,
+        monthlyPriceZar: 499,
+        cancelAtPeriodEnd: false,
+        canceledAt: null,
+        updatedAt: new Date().toISOString(),
+      },
+    });
+    const callOrder: string[] = [];
+    const realSealStore = new ReportSealStore({ db });
+    const realSubStore = new SubscriptionStore({ db });
+
     const ledger = new DossierVerificationLedger();
     const res = makeMockExpressRes();
     await handleWheelingDossierExportRequest(
       {
-        auth: { tenantId: 'tenant-1', email: 'analyst@capewise.co.za' },
+        auth: makeAuthedShape({ uid: 'uid-alpha', tenantId: 'tenant-alpha', email: 'analyst@capewise.co.za' }),
         body: {
           coordinates: [18.481, -33.909],
           erfNumber: '9876',
@@ -626,11 +925,30 @@ describe('energyWheelingRoutes handlers', () => {
       {
         fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }),
         verificationLedger: ledger,
+        sealStore: {
+          async saveSeal(record: ReportSealRecord) {
+            callOrder.push('saveSeal');
+            await realSealStore.saveSeal(record);
+          },
+        },
+        subscriptionStore: {
+          async checkExportEntitlement(tId: string) {
+            callOrder.push('checkExportEntitlement');
+            return realSubStore.checkExportEntitlement(tId);
+          },
+          async recordExportUsage(tId: string) {
+            callOrder.push('recordExportUsage');
+            return realSubStore.recordExportUsage(tId);
+          },
+        },
       },
     );
 
     assert.equal(res.getStatus(), 200);
+    assert.deepEqual(callOrder, ['checkExportEntitlement', 'saveSeal', 'recordExportUsage']);
+
     const payload = res.getPayload() as {
+      dossierId: string;
       filename: string;
       pdfBase64: string;
       shortCode: string | null;
@@ -639,6 +957,143 @@ describe('energyWheelingRoutes handlers', () => {
     assert.ok(payload.pdfBase64.length > 1000);
     assert.match(payload.filename, /^CapeWise-Wheeling-Qualification-Erf-.*\.pdf$/);
     assert.ok(payload.shortCode);
-    assert.ok(ledger.findByIdOrShortCode(payload.shortCode!));
+    assert.ok(payload.sha256Digest);
+
+    // 1. Ledger attribution must match real tenantId, never 'default'
+    const ledgerEntry = ledger.findByIdOrShortCode(payload.shortCode!);
+    assert.ok(ledgerEntry);
+    assert.equal(ledgerEntry.tenantId, 'tenant-alpha');
+    assert.equal((ledgerEntry.metadata as { tenantId: string }).tenantId, 'tenant-alpha');
+
+    // 2. Persistent Firestore seal must contain reportType, tenantId, and exact pdfBinarySha256
+    const pdfBytes = Buffer.from(payload.pdfBase64, 'base64');
+    const expectedArtifactHash = computeArtifactDigest(pdfBytes);
+    const persisted = await realSealStore.getSealById(payload.sha256Digest!);
+    assert.ok(persisted);
+    assert.equal(persisted.reportType, 'energy_wheeling_dossier');
+    assert.equal(persisted.tenantId, 'tenant-alpha');
+    assert.equal(persisted.pdfBinarySha256, expectedArtifactHash);
+
+    // 3. Export quota incremented from 2 -> 3
+    const sub = db._collections.get('subscriptions')!.get('tenant-alpha') as SubscriptionRecord;
+    assert.equal(sub.exportsUsed, 3);
+
+    // 4. Artifact verification via ReportVerificationService (simulating post-restart Firestore-only lookup)
+    const verifyDeps = {
+      getSeal: (q: string) => realSealStore.getSealByIdOrShortCode(q),
+      getSealByPdfBinarySha256: (h: string) => realSealStore.getSealByPdfBinarySha256(h),
+    };
+
+    const resLookup = makeMockExpressRes();
+    await handleArtifactLookup(
+      { body: { pdfBase64: payload.pdfBase64 } } as unknown as ExpressRequest,
+      resLookup,
+      verifyDeps,
+    );
+    assert.equal(resLookup.getStatus(), 200);
+    const lookupBody = resLookup.getPayload() as Record<string, unknown>;
+    assert.equal(lookupBody.status, 'verified');
+    assert.equal(lookupBody.sealId, payload.sha256Digest);
+    assert.equal('tenantId' in lookupBody, false, 'public verification must not expose tenantId');
+
+    const resVerifyIntact = makeMockExpressRes();
+    await handleArtifactVerification(
+      { params: { sealId: payload.shortCode! }, body: { pdfBase64: payload.pdfBase64 } } as unknown as ExpressRequest,
+      resVerifyIntact,
+      verifyDeps,
+    );
+    assert.equal(resVerifyIntact.getStatus(), 200);
+    assert.equal((resVerifyIntact.getPayload() as { status: string }).status, 'verified');
+
+    // Flip a single byte of the PDF and confirm 'tampered'
+    const tamperedBytes = Buffer.from(pdfBytes);
+    tamperedBytes[tamperedBytes.length - 1] ^= 0xff;
+    const resVerifyTampered = makeMockExpressRes();
+    await handleArtifactVerification(
+      {
+        params: { sealId: payload.shortCode! },
+        body: { pdfBase64: tamperedBytes.toString('base64') },
+      } as unknown as ExpressRequest,
+      resVerifyTampered,
+      verifyDeps,
+    );
+    assert.equal(resVerifyTampered.getStatus(), 200);
+    assert.equal((resVerifyTampered.getPayload() as { status: string }).status, 'tampered');
+  });
+
+  it('allows super-admin with valid tenantId to bypass quota deduction while persisting Firestore seal', async () => {
+    const db = makeInMemoryFirestore();
+    let quotaChecked = false;
+    let quotaRecorded = false;
+    const res = makeMockExpressRes();
+    await handleWheelingDossierExportRequest(
+      {
+        auth: makeAuthedShape({ role: 'super_admin', isSuperAdmin: true, tenantId: 'tenant-admin' }),
+        body: { coordinates: [18.481, -33.909], erfNumber: '777', suburb: 'Bellville' },
+      } as unknown as ExpressRequest,
+      res,
+      {
+        fetchImpl: makeDualFetch({ supplyAuthority: 'CCT' }),
+        getDb: () => db,
+        subscriptionStore: {
+          async checkExportEntitlement() {
+            quotaChecked = true;
+            return { allowed: false, remaining: 0, exportsUsed: 3, exportQuota: 3, planId: 'free' };
+          },
+          async recordExportUsage() {
+            quotaRecorded = true;
+            return { allowed: false, remaining: 0, exportsUsed: 3, exportQuota: 3, planId: 'free' };
+          },
+        },
+      },
+    );
+
+    assert.equal(res.getStatus(), 200);
+    assert.equal(quotaChecked, false);
+    assert.equal(quotaRecorded, false);
+    const payload = res.getPayload() as { sha256Digest: string; pdfBase64: string };
+    const sealStore = new ReportSealStore({ db });
+    const persisted = await sealStore.getSealById(payload.sha256Digest);
+    assert.ok(persisted);
+    assert.equal(persisted.tenantId, 'tenant-admin');
+    assert.equal(
+      persisted.pdfBinarySha256,
+      computeArtifactDigest(Buffer.from(payload.pdfBase64, 'base64')),
+    );
+  });
+
+  it('wires dossierEntitlementMiddleware onto POST /api/infrastructure/energy-wheeling/dossier in createEnergyWheelingRouter', () => {
+    let entitlementInvoked = false;
+    const router = createEnergyWheelingRouter(
+      (_req, _res, next) => next(),
+      {
+        dossierEntitlementMiddleware: (_req, res) => {
+          entitlementInvoked = true;
+          res.status(402).json({ code: 'QUOTA_EXHAUSTED' });
+        },
+      },
+    );
+
+    const postLayer = (router as unknown as { stack: Array<{ route?: { path: string; methods: Record<string, boolean>; stack: Array<{ handle: (req: ExpressRequest, res: ExpressResponse, next: () => void) => void }> } }> }).stack.find(
+      (layer) => layer.route?.path === '/api/infrastructure/energy-wheeling/dossier' && layer.route.methods.post,
+    );
+    assert.ok(postLayer?.route, 'POST dossier route must be registered');
+    assert.ok(postLayer.route.stack.length >= 4, 'must include auth, tenant, entitlement middleware, and handler');
+
+    // Run middleware chain with valid tenant -> entitlement middleware blocks with 402
+    const req = {
+      auth: makeAuthedShape({ tenantId: 'tenant-alpha' }),
+      body: { coordinates: [18.481, -33.909] },
+    } as unknown as ExpressRequest;
+    const res = makeMockExpressRes();
+    const handlers = postLayer.route.stack.map((s) => s.handle);
+    let idx = 0;
+    const next = () => {
+      const fn = handlers[idx++];
+      if (fn) fn(req, res, next);
+    };
+    next();
+    assert.equal(entitlementInvoked, true);
+    assert.equal(res.getStatus(), 402);
   });
 });

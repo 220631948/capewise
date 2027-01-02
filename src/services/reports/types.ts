@@ -11,6 +11,8 @@
  *   - Public verification payload excludes PII and internal tenant metadata.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Added 'energy_wheeling_dossier' to ReportType and optional
+ *     wheeling attestation fields to CanonicalSealPayload for persistent sealing.
  *   - 2027-01-01: Added optional provenance, hasUserOverrides, and overriddenFields
  *     to CanonicalPlanningSealMetrics so urban planning seals hash field provenance.
  *   - 2026-12-30: Added optional domain payload extensions (solarMetrics,
@@ -33,7 +35,8 @@ export type ReportType =
   | 'feasibility_dossier'
   | 'solar_insights_report'
   | 'epc_energy_compliance_pack'
-  | 'liquor_siting_dossier';
+  | 'liquor_siting_dossier'
+  | 'energy_wheeling_dossier';
 
 export type ReportSealType = ReportType;
 
@@ -133,6 +136,14 @@ export interface CanonicalSealPayload {
   liquorLicenceCategory?: string;
   liquorSensitiveSiteCount500m?: number;
   liquorScreeningCompleteness?: string;
+  /** Optional municipal energy wheeling qualification dossier attestation metadata (omitted when not included). */
+  wheelingEligibilityStatus?: string;
+  wheelingSupplyAuthority?: string;
+  wheelingApplicableDistributor?: string | null;
+  wheelingNearestSubstationName?: string | null;
+  wheelingRecommendedTariffPlanId?: string | null;
+  wheelingNetAnnualSavingsExVat?: number | null;
+  wheelingNetAnnualSavingsInclVat?: number | null;
 }
 
 export interface ReportSealRecord {

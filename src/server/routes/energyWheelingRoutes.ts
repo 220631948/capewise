@@ -8,12 +8,14 @@
  * RESPONSIBILITIES:
  *   - Expose GET /api/infrastructure/energy-wheeling for coordinate screening
  *   - Expose POST /api/infrastructure/energy-wheeling/dossier for sealed PDF export
- *   - Enforce inline requireAuth() and reject Null Island / invalid coordinates
- *   - Record every exported wheeling qualification dossier in DossierVerificationLedger
+ *   - Enforce verified tenant attribution via resolveAuthorizedTenantCore (fail-closed)
+ *   - Enforce entitlement preflight and post-seal export quota deduction via SubscriptionStore
+ *   - Fail closed on upstream supply-authority outages and seal persistence errors
+ *   - Persist cryptographic PDF artifact seals in Firestore ReportSealStore and mirror to ledger
  *
  * ARCHITECTURE ROLE:
  *   Thin HTTP boundary over energyWheelingService.ts, dossierPdfService.ts,
- *   and dossierVerificationLedger.ts.
+ *   ReportSealEngine.ts, ReportSealStore.ts, SubscriptionStore.ts, and dossierVerificationLedger.ts.
  *
  * KEY ELEMENTS:
  *   - handleEnergyWheelingRequest()
@@ -21,9 +23,11 @@
  *   - createEnergyWheelingRouter()
  *
  * DEPENDENCIES:
- *   - express, ../authGuard
+ *   - express, ../authGuard, ../middleware/requireAuthorizedTenant
  *   - ../../services/infrastructure/energyWheelingService
  *   - ../../services/dossierPdfService
+ *   - ../../services/reports/{ReportSealEngine,ReportSealStore,DossierSealService,types}
+ *   - ../../services/billing/SubscriptionStore
  *   - ./dossierVerificationLedger
  *
  * DATA FLOW:
@@ -31,12 +35,20 @@
  *   Output: { data: EnergyWheelingScreeningResult } or sealed PDF base64 + digest/shortCode
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Enforced verified req.auth.identity tenant resolution (removing 'default'
+ *     fallback), fail-closed 503 on UPSTREAM_UNAVAILABLE during dossier export, persistent
+ *     Firestore ReportSealStore sealing with pdfBinarySha256, and SubscriptionStore
+ *     entitlement preflight plus post-seal export quota deduction.
  *   - 2026-12-31: Created for Municipal Energy Wheeling & IPP Offtaker Workbench.
  * ============================================================
  */
 
-import { Router, type Request, type Response } from 'express';
-import type { AuthedRequest } from '../authGuard.ts';
+import { Router, type Request, type RequestHandler, type Response } from 'express';
+import type { AuthedRequest, RequesterIdentity } from '../authGuard.ts';
+import {
+  isValidTenantSegment,
+  resolveAuthorizedTenantCore,
+} from '../middleware/requireAuthorizedTenant.ts';
 import {
   EnergyWheelingInputError,
   calculateWheelingTariffSavings,
@@ -45,24 +57,111 @@ import {
 } from '../../services/infrastructure/energyWheelingService.ts';
 import { buildWheelingQualificationDossierPdf } from '../../services/dossierPdfService.ts';
 import {
-  recordWheelingQualificationDossier,
-  type VerificationLedgerWritable,
+  computeCanonicalPayloadDigest,
+  createReportSealRecordWithArtifact,
+  deriveShortCode,
+} from '../../services/reports/ReportSealEngine.ts';
+import { ReportSealStore } from '../../services/reports/ReportSealStore.ts';
+import { hasWritableSealStoreDb } from '../../services/reports/DossierSealService.ts';
+import type { CanonicalSealPayload } from '../../services/reports/types.ts';
+import {
+  SubscriptionStore,
+  type RecordExportUsageResult,
+  type SubscriptionStoreDeps,
+} from '../../services/billing/SubscriptionStore.ts';
+import type {
+  VerificationLedgerRecord,
+  VerificationLedgerWritable,
 } from './dossierVerificationLedger.ts';
 import type { LargeUserVoltageLevel } from '../../types/solarDispatch.ts';
 import type { WheelingTariffCalculationResult } from '../../types/energyWheeling.ts';
 
 export interface EnergyWheelingRouteDeps extends EnergyWheelingDependencies {
   verificationLedger?: VerificationLedgerWritable;
+  getDb?: () => unknown;
+  sealStore?: Pick<ReportSealStore, 'saveSeal'> | null;
+  subscriptionStore?: Pick<
+    SubscriptionStore,
+    'checkExportEntitlement' | 'recordExportUsage'
+  > | null;
+  dossierEntitlementMiddleware?: RequestHandler;
 }
 
-function getAuthenticatedTenantId(req: Request): string | null {
-  const authed = req as AuthedRequest & { user?: { tenantId?: string; uid?: string } };
-  if (!authed.auth && !authed.user) return null;
-  const tenantId =
-    (authed.auth as { tenantId?: string } | undefined)?.tenantId ??
-    authed.user?.tenantId ??
-    'default';
-  return String(tenantId);
+type ResolvedWheelingAuth =
+  | {
+      ok: true;
+      tenantId: string;
+      identity: RequesterIdentity;
+      isSuperAdmin: boolean;
+    }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      message: string;
+    };
+
+function hasTransactionalSubscriptionDb(db: unknown): db is SubscriptionStoreDeps['db'] {
+  return (
+    Boolean(db) &&
+    typeof db === 'object' &&
+    typeof (db as { collection?: unknown }).collection === 'function' &&
+    typeof (db as { runTransaction?: unknown }).runTransaction === 'function'
+  );
+}
+
+function resolveEnergyWheelingAuth(req: Request): ResolvedWheelingAuth {
+  const identity = (req as Partial<AuthedRequest>).auth?.identity;
+  const bodyTenant =
+    req.body && typeof req.body === 'object'
+      ? (req.body as Record<string, unknown>).tenantId
+      : undefined;
+  const queryTenant = req.query?.tenantId;
+  // Non-super-admins are always bound to their verified identity claim; super-admins
+  // without a claim tenant may explicitly target a workspace tenantId, otherwise fail closed.
+  const requestedTenantRaw = identity?.isSuperAdmin
+    ? (bodyTenant ?? queryTenant)
+    : undefined;
+
+  const resolved = resolveAuthorizedTenantCore(identity, requestedTenantRaw, {
+    validator: isValidTenantSegment,
+    trimClaimTenant: true,
+    trimRequestedTenant: true,
+  });
+
+  if ('failure' in resolved) {
+    if (resolved.failure.reason === 'unauthenticated') {
+      return {
+        ok: false,
+        status: 401,
+        code: 'UNAUTHENTICATED',
+        message: 'Authentication required.',
+      };
+    }
+    if (resolved.failure.reason === 'cross_tenant') {
+      return {
+        ok: false,
+        status: 403,
+        code: 'TENANT_FORBIDDEN',
+        message: 'Cross-tenant access is not permitted.',
+      };
+    }
+    return {
+      ok: false,
+      status: 403,
+      code: 'TENANT_REQUIRED',
+      message: 'A valid workspace tenant is required.',
+    };
+  }
+
+  return {
+    ok: true,
+    tenantId: resolved.tenantId,
+    identity: resolved.identity,
+    isSuperAdmin: Boolean(
+      resolved.identity.isSuperAdmin || resolved.identity.role === 'super_admin',
+    ),
+  };
 }
 
 function parseStrictCoord(raw: unknown): number {
@@ -76,11 +175,11 @@ export async function handleEnergyWheelingRequest(
   res: Response,
   deps: EnergyWheelingRouteDeps = {},
 ): Promise<Response> {
-  const tenantId = getAuthenticatedTenantId(req);
-  if (!tenantId) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
+  const auth = resolveEnergyWheelingAuth(req);
+  if ('status' in auth) {
+    return res.status(auth.status).json({
+      code: auth.code,
+      message: auth.message,
     });
   }
 
@@ -143,12 +242,61 @@ export async function handleWheelingDossierExportRequest(
   res: Response,
   deps: EnergyWheelingRouteDeps = {},
 ): Promise<Response> {
-  const tenantId = getAuthenticatedTenantId(req);
-  if (!tenantId) {
-    return res.status(401).json({
-      code: 'UNAUTHENTICATED',
-      message: 'Authentication required.',
+  const auth = resolveEnergyWheelingAuth(req);
+  if ('status' in auth) {
+    return res.status(auth.status).json({
+      code: auth.code,
+      message: auth.message,
     });
+  }
+
+  const { tenantId, identity, isSuperAdmin } = auth;
+  const isTokenEntitled = Boolean((req as Request & { isTokenEntitled?: boolean }).isTokenEntitled);
+  const requiresSubscriptionQuota = !isSuperAdmin && !isTokenEntitled;
+
+  const db = deps.getDb ? deps.getDb() : null;
+  const sealStore =
+    deps.sealStore ??
+    (hasWritableSealStoreDb(db) ? new ReportSealStore({ db }) : null);
+  if (!sealStore) {
+    return res.status(503).json({
+      code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+      message: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+    });
+  }
+
+  const subscriptionStore =
+    deps.subscriptionStore ??
+    (hasTransactionalSubscriptionDb(db) ? new SubscriptionStore({ db }) : null);
+  if (requiresSubscriptionQuota && !subscriptionStore) {
+    return res.status(503).json({
+      code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+      message: 'Entitlement service is temporarily unavailable. Please retry shortly.',
+    });
+  }
+
+  if (requiresSubscriptionQuota && subscriptionStore) {
+    let preflight: RecordExportUsageResult;
+    try {
+      preflight = await subscriptionStore.checkExportEntitlement(tenantId);
+    } catch {
+      return res.status(503).json({
+        code: 'ENTITLEMENT_SERVICE_UNAVAILABLE',
+        message: 'Entitlement service is temporarily unavailable. Please retry shortly.',
+      });
+    }
+    if (!preflight.allowed) {
+      return res.status(402).json({
+        code: 'QUOTA_EXHAUSTED',
+        error: `Monthly dossier export quota (${preflight.exportQuota ?? 0}) has been exhausted or subscription is inactive. Upgrade your workspace plan in Billing & Plans.`,
+        message: `Monthly dossier export quota (${preflight.exportQuota ?? 0}) has been exhausted or subscription is inactive.`,
+        planId: preflight.planId,
+        exportsUsed: preflight.exportsUsed,
+        exportQuota: preflight.exportQuota,
+        currentPeriodEnd: preflight.currentPeriodEnd,
+        upgradeUrl: '/app/settings?tab=billing',
+      });
+    }
   }
 
   const body = (req.body ?? {}) as Record<string, unknown>;
@@ -193,6 +341,19 @@ export async function handleWheelingDossierExportRequest(
       deps,
     );
 
+    if (screening.supplyAuthority.evidenceTier === 'UPSTREAM_UNAVAILABLE') {
+      const code =
+        screening.supplyAuthority.unavailableReason === 'timeout'
+          ? 'UPSTREAM_TIMEOUT'
+          : 'UPSTREAM_UNAVAILABLE';
+      return res.status(503).json({
+        code,
+        message:
+          'The municipal electricity supply-authority register is currently unavailable. Please retry later; no dossier was sealed and no export quota was consumed.',
+        data: screening,
+      });
+    }
+
     let economics: WheelingTariffCalculationResult | null = null;
     if (
       typeof body.annualConsumptionKwh === 'number' &&
@@ -221,25 +382,26 @@ export async function handleWheelingDossierExportRequest(
       ...screening.gridCapacity.provenance.sourcesQueried,
     ];
 
-    const sealed = deps.verificationLedger
-      ? recordWheelingQualificationDossier(deps.verificationLedger, {
-          erfNumber,
-          suburb,
-          parcelSg26,
-          coordinates: screening.coordinates,
-          tenantId,
-          eligibilityStatus: screening.eligibilityStatus,
-          supplyAuthority: screening.supplyAuthority.supplyAuthority,
-          applicableDistributor: screening.supplyAuthority.applicableDistributor,
-          nearestSubstationName: screening.substationHeadroom.nearestSubstationName,
-          recommendedTariffPlanId: screening.recommendedTariffPlan?.id ?? null,
-          netAnnualSavingsExVat: economics?.netAnnualSavingsExVat ?? null,
-          netAnnualSavingsInclVat: economics?.netAnnualSavingsInclVat ?? null,
-          statutoryNotice: screening.statutoryNotice,
-          provenanceSources,
-          createdAt,
-        })
-      : null;
+    const canonicalPayload: CanonicalSealPayload = {
+      erfNumber,
+      allotmentArea: suburb,
+      valuationZar: 0,
+      monthlyRatesZar: 0,
+      zoningCode: screening.supplyAuthority.supplyAuthority,
+      coordinates: [screening.coordinates[0], screening.coordinates[1]],
+      generatedAt: createdAt,
+      tenantId,
+      wheelingEligibilityStatus: screening.eligibilityStatus,
+      wheelingSupplyAuthority: screening.supplyAuthority.supplyAuthority,
+      wheelingApplicableDistributor: screening.supplyAuthority.applicableDistributor,
+      wheelingNearestSubstationName: screening.substationHeadroom.nearestSubstationName,
+      wheelingRecommendedTariffPlanId: screening.recommendedTariffPlan?.id ?? null,
+      wheelingNetAnnualSavingsExVat: economics?.netAnnualSavingsExVat ?? null,
+      wheelingNetAnnualSavingsInclVat: economics?.netAnnualSavingsInclVat ?? null,
+    };
+
+    const sealId = computeCanonicalPayloadDigest(canonicalPayload);
+    const shortCode = deriveShortCode(sealId);
 
     const pdfBytes = await buildWheelingQualificationDossierPdf({
       erfNumber,
@@ -249,18 +411,87 @@ export async function handleWheelingDossierExportRequest(
       screening,
       economics,
       notes,
-      sealShortCode: sealed?.shortCode,
-      sealDigestHex: sealed?.sha256Digest,
+      sealShortCode: shortCode,
+      sealDigestHex: sealId,
       generatedAt: createdAt,
     });
+
+    const parcelId = parcelSg26 || erfNumber;
+    const sealRecord = createReportSealRecordWithArtifact(
+      canonicalPayload,
+      {
+        parcelId,
+        reportType: 'energy_wheeling_dossier',
+        ...(identity.uid ? { generatedByUserId: identity.uid } : {}),
+        expiresAt: null,
+      },
+      pdfBytes,
+    );
+
+    try {
+      await sealStore.saveSeal(sealRecord);
+    } catch {
+      return res.status(503).json({
+        code: 'SEAL_PERSISTENCE_UNAVAILABLE',
+        message: 'Cryptographic seal ledger is temporarily unavailable. Export could not be certified.',
+      });
+    }
+
+    if (requiresSubscriptionQuota && subscriptionStore) {
+      let usage: RecordExportUsageResult;
+      try {
+        usage = await subscriptionStore.recordExportUsage(tenantId);
+      } catch {
+        return res.status(503).json({
+          code: 'QUOTA_STORE_UNAVAILABLE',
+          message: 'Export quota verification is temporarily unavailable. Please retry shortly.',
+        });
+      }
+      if (!usage.allowed) {
+        return res.status(402).json({
+          code: 'QUOTA_EXHAUSTED',
+          error: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted or subscription is inactive. Upgrade your workspace plan in Billing & Plans.`,
+          message: `Monthly dossier export quota (${usage.exportQuota ?? 0}) has been exhausted or subscription is inactive.`,
+          planId: usage.planId,
+          exportsUsed: usage.exportsUsed,
+          exportQuota: usage.exportQuota,
+          currentPeriodEnd: usage.currentPeriodEnd,
+          upgradeUrl: '/app/settings?tab=billing',
+        });
+      }
+    }
+
+    const dossierId = `wheeling-${sealRecord.shortCode.toLowerCase()}`;
+    if (deps.verificationLedger) {
+      const ledgerRecord: VerificationLedgerRecord = {
+        dossierId,
+        sha256Digest: sealRecord.id,
+        canonicalPayload: sealRecord.canonicalJson,
+        metadata: {
+          ...canonicalPayload,
+          dossierType: 'ENERGY_WHEELING_QUALIFICATION',
+          dossierId,
+          shortCode: sealRecord.shortCode,
+          suburb,
+          parcelSg26,
+          pdfBinarySha256: sealRecord.pdfBinarySha256,
+          statutoryNotice: screening.statutoryNotice,
+          provenanceSources,
+          createdAt,
+        },
+        createdAt,
+        tenantId,
+      };
+      deps.verificationLedger.set(sealRecord.id, ledgerRecord);
+    }
 
     const safeErf = erfNumber.replace(/[^a-zA-Z0-9_-]/g, '-');
     const filename = `CapeWise-Wheeling-Qualification-Erf-${safeErf}.pdf`;
 
     return res.status(200).json({
-      dossierId: sealed?.dossierId ?? `wheeling-${Date.now()}`,
-      sha256Digest: sealed?.sha256Digest ?? null,
-      shortCode: sealed?.shortCode ?? null,
+      dossierId,
+      sha256Digest: sealRecord.id,
+      shortCode: sealRecord.shortCode,
       createdAt,
       filename,
       pdfBase64: Buffer.from(pdfBytes).toString('base64'),
@@ -279,20 +510,42 @@ export async function handleWheelingDossierExportRequest(
 }
 
 export function createEnergyWheelingRouter(
-  requireAuthMiddleware: (req: Request, res: Response, next: () => void) => unknown,
+  requireAuthMiddleware: RequestHandler,
   deps: EnergyWheelingRouteDeps = {},
 ): Router {
   const router = Router();
+  const requireWheelingTenantMiddleware: RequestHandler = (req, res, next) => {
+    const auth = resolveEnergyWheelingAuth(req);
+    if ('status' in auth) {
+      res.status(auth.status).json({
+        code: auth.code,
+        message: auth.message,
+      });
+      return;
+    }
+    next();
+  };
+
   router.get(
     '/api/infrastructure/energy-wheeling',
     requireAuthMiddleware,
+    requireWheelingTenantMiddleware,
     (req, res) => {
       void handleEnergyWheelingRequest(req, res, deps);
     },
   );
+
+  const dossierMiddlewares: RequestHandler[] = [
+    requireAuthMiddleware,
+    requireWheelingTenantMiddleware,
+  ];
+  if (deps.dossierEntitlementMiddleware) {
+    dossierMiddlewares.push(deps.dossierEntitlementMiddleware);
+  }
+
   router.post(
     '/api/infrastructure/energy-wheeling/dossier',
-    requireAuthMiddleware,
+    ...dossierMiddlewares,
     (req, res) => {
       void handleWheelingDossierExportRequest(req, res, deps);
     },
