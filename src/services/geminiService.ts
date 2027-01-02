@@ -70,6 +70,10 @@
  *   - 2026-12-30: Added buildBoundedParcelInsightsPrompt (<= 7,800 chars with
  *     PII scrubbing), moved HTTP 429 quota check outside response.ok with safe
  *     JSON parsing, and plumbed optional AbortSignal into streamParcelInsights.
+ *   - 2027-01-01: Wired scrubbed ragContext and sanitizeGroundingCitations
+ *     callbacks into streamMarketChat and streamParcelInsights, added safe
+ *     local fallback on non-2xx responses in streamMarketChat, and exposed
+ *     onFallback callback on streamParcelInsights.
  *
  * AI AGENT NOTES:
  *   - Never send raw owner fields to the proxy: always run scrubParcelData
@@ -168,6 +172,19 @@ export interface GenerateTextOptions {
   ) => void;
   ragContext?: GenerateTextRagContext;
   onGroundingCitations?: (citations: GroundingCitation[]) => void;
+}
+
+export interface StreamMarketChatOptions {
+  ragContext?: GenerateTextRagContext;
+  onGroundingCitations?: (citations: GroundingCitation[]) => void;
+}
+
+export interface StreamParcelInsightsOptions {
+  provider?: AiProvider;
+  signal?: AbortSignal;
+  ragContext?: GenerateTextRagContext;
+  onGroundingCitations?: (citations: GroundingCitation[]) => void;
+  onFallback?: () => void;
 }
 
 /**
@@ -1059,7 +1076,8 @@ export const geminiService = {
   async *streamMarketChat(
     query: string,
     viewportStats: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    options?: StreamMarketChatOptions
   ) {
     if (signal?.aborted) return;
     // Guests (no ID token) degrade to the local deterministic engine.
@@ -1076,6 +1094,9 @@ export const geminiService = {
         (parcel) => this.scrubParcelData(parcel),
         7800
       );
+      const sanitizedRagContext = options?.ragContext
+        ? this.scrubParcelData(options.ragContext as Record<string, unknown>)
+        : undefined;
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
@@ -1086,6 +1107,7 @@ export const geminiService = {
             message: query.trim().slice(0, 4000) || 'Viewport market query',
             prompt: boundedPrompt,
             systemInstruction: `${SYSTEM_INSTRUCTION} Provide a concise, analytical response regarding current market trends based ONLY on the viewport aggregates and scrubbed parcels provided. ${MARKET_CHAT_CITATION_INSTRUCTION}`,
+            ...(sanitizedRagContext ? { ragContext: sanitizedRagContext } : {}),
           }
         }),
       });
@@ -1097,17 +1119,22 @@ export const geminiService = {
         yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
         return;
       }
-      const data = await response.json();
+      const data = await response.json().catch(() => null);
       if (signal?.aborted) return;
-      if (response.status === 429 || data.isQuotaExceeded) {
+      if (response.status === 429 || Boolean(data?.isQuotaExceeded)) {
         yield "⚠️ **AI Quota Exceeded**: The free tier of the Gemini API has a limit of 20 requests per minute. Please wait 60 seconds and try again.";
         return;
       }
-      if (data.text) {
+      if (response.ok && data?.text) {
+        if (options?.onGroundingCitations) {
+          options.onGroundingCitations(sanitizeGroundingCitations(data.groundingCitations));
+        }
         yield data.text;
-      } else if (data.fallback) {
-        yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
+        return;
       }
+      // Non-2xx responses (e.g. 500/502 without fallback flag), explicit fallback,
+      // or empty text degrade cleanly to local viewport analysis instead of an empty bubble.
+      yield* this.streamLocalMarketChat(query, viewportStats as Record<string, any>, signal);
     } catch (e: any) {
       if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
         return;
@@ -1307,7 +1334,7 @@ export const geminiService = {
   async *streamParcelInsights(
     parcel: Partial<ParcelRecord>,
     context?: ParcelInsightsContext,
-    opts?: { provider?: AiProvider; signal?: AbortSignal },
+    opts?: StreamParcelInsightsOptions,
   ) {
     const signal = opts?.signal;
     if (signal?.aborted) return;
@@ -1342,13 +1369,21 @@ export const geminiService = {
       const idToken = await resolveIdToken();
       if (signal?.aborted) return;
 
+      const sanitizedRagContext = opts?.ragContext
+        ? this.scrubParcelData(opts.ragContext as Record<string, unknown>)
+        : undefined;
+
       const response = await fetch('/api/gemini', {
         method: 'POST',
         headers: authHeaders(idToken),
         signal,
         body: JSON.stringify({
           action: 'insights',
-          payload: { prompt, systemInstruction: SYSTEM_INSTRUCTION },
+          payload: {
+            prompt,
+            systemInstruction: SYSTEM_INSTRUCTION,
+            ...(sanitizedRagContext ? { ragContext: sanitizedRagContext } : {}),
+          },
         }),
       });
 
@@ -1359,6 +1394,7 @@ export const geminiService = {
       if (response.status === 401) {
         console.info("[GeminiService] Unauthenticated insights request, falling back to local deterministic spatial intelligence engine.");
         if (signal?.aborted) return;
+        opts?.onFallback?.();
         yield* this.streamLocalParcelInsights(parcel, context);
         return;
       }
@@ -1372,6 +1408,9 @@ export const geminiService = {
       }
 
       if (response.ok && data?.text) {
+        if (opts?.onGroundingCitations) {
+          opts.onGroundingCitations(sanitizeGroundingCitations(data.groundingCitations));
+        }
         yield data.text;
         return;
       }
@@ -1379,12 +1418,14 @@ export const geminiService = {
       // If proxy response was not ok or returned empty text, trigger deterministic local engine
       console.info("[GeminiService] Upstream proxy unavailable, falling back to local deterministic spatial intelligence engine.");
       if (signal?.aborted) return;
+      opts?.onFallback?.();
       yield* this.streamLocalParcelInsights(parcel, context);
     } catch (e: unknown) {
       if (signal?.aborted || isAbortError(e)) {
         return;
       }
       console.warn("[GeminiService] Network failure reaching AI proxy, using local engine fallback:", e instanceof Error ? e.message : String(e));
+      opts?.onFallback?.();
       yield* this.streamLocalParcelInsights(parcel, context);
     }
   }

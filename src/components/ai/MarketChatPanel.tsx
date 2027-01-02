@@ -42,6 +42,8 @@
  *   - Streaming failure appends a fallback apology message.
  *   - 2026-12-25: Added AbortController and stream generation guarding on clear,
  *     close, and unmount so active streams cancel cleanly without stale chunks.
+ *   - 2027-01-01: Wired lexical RAG context construction and per-message
+ *     GroundingCitationsBar rendering into MarketChatPanel.
  *
  * AI AGENT NOTES:
  *   - Keep the 50-feature cap; unbounded context will bloat the prompt.
@@ -53,7 +55,11 @@ import { Bot, Send, X, Trash2, Square, MapPin, Navigation } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/Card';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
-import { geminiService } from '@/services/geminiService';
+import {
+  geminiService,
+  type GenerateTextRagContext,
+  type GroundingCitation,
+} from '@/services/geminiService';
 import ReactMarkdown from 'react-markdown';
 import type { Components } from 'react-markdown';
 import { cn } from '@/lib/utils';
@@ -61,12 +67,111 @@ import {
   parseMarketChatCitations,
   type MarketChatCitation,
 } from '@/utils/marketChatCitations';
+import {
+  extractSuburbName,
+  extractZoningLabel,
+  isValidWgs84Point,
+} from '@/utils/marketChatViewport';
+import { GroundingCitationsBar } from './GroundingCitationsBar';
 
 interface ChatMessage {
   id: string;
   role: 'user' | 'ai';
   content: string;
   isStreaming?: boolean;
+  citations?: GroundingCitation[];
+}
+
+function resolveViewportCenter(
+  viewportStats: Record<string, unknown>
+): [number, number] | null {
+  const rawCenter = viewportStats.center;
+  if (Array.isArray(rawCenter) && rawCenter.length >= 2) {
+    const lng = Number(rawCenter[0]);
+    const lat = Number(rawCenter[1]);
+    return isValidWgs84Point(lng, lat) ? [lng, lat] : null;
+  }
+  if (rawCenter && typeof rawCenter === 'object') {
+    const obj = rawCenter as { lng?: unknown; lon?: unknown; lat?: unknown };
+    const lng = Number(obj.lng ?? obj.lon);
+    const lat = Number(obj.lat);
+    return isValidWgs84Point(lng, lat) ? [lng, lat] : null;
+  }
+  return null;
+}
+
+function buildMarketChatRagContext(
+  query: string,
+  viewportStats: Record<string, unknown>,
+  visibleFeatures: Record<string, unknown>[]
+): GenerateTextRagContext {
+  const zoningCodes: string[] = [];
+  const seenZoning = new Set<string>();
+  const addZoning = (raw: string) => {
+    const normalized = raw.trim().toUpperCase();
+    if (normalized && !seenZoning.has(normalized) && zoningCodes.length < 12) {
+      seenZoning.add(normalized);
+      zoningCodes.push(normalized);
+    }
+  };
+
+  let suburb = '';
+  for (const feat of visibleFeatures) {
+    const zoning = extractZoningLabel(feat);
+    if (zoning) addZoning(zoning);
+    if (!suburb) {
+      const candidateSuburb = extractSuburbName(feat);
+      if (candidateSuburb) suburb = candidateSuburb;
+    }
+  }
+
+  const topZoning = viewportStats.topZoningCategories;
+  if (Array.isArray(topZoning)) {
+    for (const item of topZoning) {
+      if (item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string') {
+        addZoning((item as { name: string }).name);
+      }
+    }
+  }
+
+  if (!suburb) {
+    const topSuburbs = viewportStats.topSuburbs;
+    if (Array.isArray(topSuburbs)) {
+      for (const item of topSuburbs) {
+        if (item && typeof item === 'object' && typeof (item as { name?: unknown }).name === 'string') {
+          const candidate = (item as { name: string }).name.trim();
+          if (candidate) {
+            suburb = candidate;
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  if (!suburb && typeof viewportStats.suburb === 'string' && viewportStats.suburb.trim()) {
+    suburb = viewportStats.suburb.trim();
+  }
+
+  const ragContext: GenerateTextRagContext = {
+    enabled: true,
+    query: query.trim().slice(0, 500),
+    includeBylaws: true,
+    includeWorkspaceNotes: true,
+  };
+
+  if (zoningCodes.length > 0) {
+    ragContext.zoningCodes = zoningCodes;
+  }
+  if (suburb) {
+    ragContext.suburb = suburb.slice(0, 80);
+  }
+  const center = resolveViewportCenter(viewportStats);
+  if (center) {
+    ragContext.center = center;
+  }
+
+  return ragContext;
 }
 
 export type MarketChatFocusResult =
@@ -271,8 +376,34 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
         features: visibleFeatures,
         chatHistory: messages.slice(-5).map(m => `${m.role}: ${m.content}`).join('\n') // Context history
       };
-      const stream = engine === 'gemini' 
-        ? geminiService.streamMarketChat(userMessage.content, currentContext, controller.signal)
+      const ragContext = buildMarketChatRagContext(
+        userMessage.content,
+        viewportStats,
+        visibleFeatures
+      );
+      const stream = engine === 'gemini'
+        ? geminiService.streamMarketChat(
+            userMessage.content,
+            currentContext,
+            controller.signal,
+            {
+              ragContext,
+              onGroundingCitations: (citations) => {
+                if (
+                  streamGenerationRef.current !== generation ||
+                  controller.signal.aborted ||
+                  citations.length === 0
+                ) {
+                  return;
+                }
+                setMessages((prev) =>
+                  prev.map((msg) =>
+                    msg.id === aiMessageId ? { ...msg, citations } : msg
+                  )
+                );
+              },
+            }
+          )
         : geminiService.streamLocalMarketChat(userMessage.content, currentContext, controller.signal);
         
       for await (const chunk of stream) {
@@ -358,6 +489,12 @@ export const MarketChatPanel: React.FC<MarketChatPanelProps> = ({
                   msg.content
                 )}
               </div>
+              {msg.role === 'ai' && msg.citations && msg.citations.length > 0 && (
+                <GroundingCitationsBar
+                  citations={msg.citations}
+                  className="mt-1.5 w-full"
+                />
+              )}
               {msg.isStreaming && (
                 <div className="mt-1 flex gap-1 items-center px-2">
                   <span className="w-1.5 h-1.5 bg-primary-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
