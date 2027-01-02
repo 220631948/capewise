@@ -28,7 +28,7 @@
  *
  * DEPENDENCIES:
  *   - @/utils/coordinateGuards (isValidLngLat, NULL_ISLAND_EPSILON_1E4)
- *   - @/utils/apiConfig (fetchWithAuthRetry)
+ *   - @/utils/apiConfig (fetchWithAuthRetry, resolveApiUrl)
  *   - @/source_connectors/cctOpenDataClient (getLiveErfRecordById)
  *
  * DATA FLOW:
@@ -39,6 +39,8 @@
  *     or validated /api/map/static-thumbnail URL.
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Resolved cadastral static thumbnail URLs through resolveApiUrl()
+ *     so fallback <img> requests hit the active Azure API origin on Firebase Hosting.
  *   - 2026-12-26: Created to support live CoCT valuation enrichment and honest
  *     Street View -> Cadastral Aerial Context -> Imagery Unavailable fallback chain.
  *
@@ -52,7 +54,7 @@ import {
   isValidLngLat,
   NULL_ISLAND_EPSILON_1E4,
 } from '@/utils/coordinateGuards';
-import { fetchWithAuthRetry } from '@/utils/apiConfig';
+import { fetchWithAuthRetry, resolveApiUrl } from '@/utils/apiConfig';
 import { getLiveErfRecordById } from '@/source_connectors/cctOpenDataClient';
 
 export const DEFAULT_POPUP_LOOKUP_TIMEOUT_MS = 3000;
@@ -370,7 +372,7 @@ export function buildCadastralThumbnailUrl(
   if (options?.label) {
     params.set('label', options.label);
   }
-  return `/api/map/static-thumbnail?${params.toString()}`;
+  return resolveApiUrl(`/api/map/static-thumbnail?${params.toString()}`);
 }
 
 export interface ProbeStreetViewAvailabilityOptions {

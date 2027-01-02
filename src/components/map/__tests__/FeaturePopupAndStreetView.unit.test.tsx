@@ -36,6 +36,9 @@
  *   Output: DOM, callback, and pure helper assertions
  *
  * CHANGE NOTES:
+ *   - 2027-01-01: Updated localhost assertions for resolved API origins and added
+ *     unit tests verifying appendMediaToken and buildCadastralThumbnailUrl on
+ *     Firebase Hosting and Node/SSR contexts.
  *   - 2026-12-26: Created to verify live valuation enrichment, abort/timeout handling,
  *     honest PDF export, and Street View -> Cadastral Aerial Context -> Imagery Unavailable chain.
  *   - 2026-12-26: Replaced raw domain substring checks in source-hygiene test with parsed URL
@@ -64,7 +67,7 @@ import {
   probeStreetViewAvailability,
 } from '../parcelImageryAndValuation';
 import { resolvePdfValuation, type PropertyPDFData } from '@/utils/pdfGenerator';
-import { clearMapsMediaTokenCache } from '@/utils/mapsMediaAuth';
+import { appendMediaToken, clearMapsMediaTokenCache } from '@/utils/mapsMediaAuth';
 
 interface DomEnv {
   dom: JSDOM;
@@ -72,9 +75,9 @@ interface DomEnv {
   cleanup: () => void;
 }
 
-function setupDom(): DomEnv {
+function setupDom(url = 'http://localhost/app/map'): DomEnv {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
-    url: 'http://localhost/app/map',
+    url,
   });
   const g = globalThis as Record<string, unknown>;
   const prev = {
@@ -164,6 +167,49 @@ describe('parcelImageryAndValuation helpers', () => {
     });
     assert.equal(probeInvalid.status, 'invalid-coords');
     assert.equal(fetchCalls, 0, 'must not issue network request for Null Island');
+  });
+
+  it('resolves appendMediaToken and buildCadastralThumbnailUrl for Firebase Hosting while preserving absolute URLs and SSR fallback', () => {
+    // Non-browser / SSR fallback (typeof window === 'undefined')
+    assert.equal(
+      appendMediaToken('/api/streetview/static?lat=-33.9&lng=18.4', 'signed-ssr-sig'),
+      '/api/streetview/static?lat=-33.9&lng=18.4&mediaToken=signed-ssr-sig',
+    );
+    assert.equal(
+      appendMediaToken('https://cdn.example.com/pano?v=1', 'signed-ssr-sig'),
+      'https://cdn.example.com/pano?v=1&mediaToken=signed-ssr-sig',
+    );
+
+    const firebaseEnv = setupDom('https://capewise-fd-dev.web.app/app/map');
+    try {
+      assert.equal(
+        appendMediaToken('/api/streetview/static?lat=-33.9&lng=18.4', 'signed-prod-sig'),
+        'https://capewise-fd-dev-api.azurewebsites.net/api/streetview/static?lat=-33.9&lng=18.4&mediaToken=signed-prod-sig',
+      );
+      assert.equal(
+        appendMediaToken('/api/streetview/static?lat=-33.9&lng=18.4', null),
+        'https://capewise-fd-dev-api.azurewebsites.net/api/streetview/static?lat=-33.9&lng=18.4',
+      );
+      assert.equal(
+        appendMediaToken('https://cdn.example.com/pano?v=1', 'signed-prod-sig'),
+        'https://cdn.example.com/pano?v=1&mediaToken=signed-prod-sig',
+      );
+
+      const firebaseThumbUrl = buildCadastralThumbnailUrl(18.472, -34.058, {
+        width: 600,
+        height: 400,
+        label: 'ERF 1029',
+      });
+      assert.ok(firebaseThumbUrl);
+      assert.ok(
+        firebaseThumbUrl.startsWith(
+          'https://capewise-fd-dev-api.azurewebsites.net/api/map/static-thumbnail?',
+        ),
+        `expected Azure API origin for Firebase Hosting thumbnail, got ${firebaseThumbUrl}`,
+      );
+    } finally {
+      firebaseEnv.cleanup();
+    }
   });
 
   it('extracts verified numeric valuations and rejects invalid/demo payloads', async () => {
@@ -489,7 +535,10 @@ describe('FeaturePopupContent live valuation enrichment & imagery fallback', () 
 
     const img = container.querySelector('img') as HTMLImageElement | null;
     assert.ok(img);
-    assert.ok(img.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+    assert.ok(
+      img.getAttribute('src')?.startsWith('http://localhost/api/map/static-thumbnail?'),
+      `expected resolved localhost cadastral thumbnail URL, got ${img.getAttribute('src')}`,
+    );
 
     // Simulate cadastral thumbnail failure -> local Imagery Unavailable state
     await act(async () => {
@@ -563,7 +612,7 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
       assert.equal(tokenRequests[0], '/api/maps/media-token');
       assert.equal(
         svImg.getAttribute('src'),
-        '/api/streetview/static?lat=-33.9249&lng=18.4241&size=600x400&mediaToken=signed-sv-token-1',
+        'http://localhost/api/streetview/static?lat=-33.9249&lng=18.4241&size=600x400&mediaToken=signed-sv-token-1',
       );
       assert.equal(
         attributionEvents[attributionEvents.length - 1],
@@ -589,7 +638,10 @@ describe('GoogleStreetView fallback chain & attribution coordination', () => {
 
       // Fire error on cadastral thumbnail -> local Imagery Unavailable
       const thumbImg = container.querySelector('img') as HTMLImageElement | null;
-      assert.ok(thumbImg?.getAttribute('src')?.startsWith('/api/map/static-thumbnail?'));
+      assert.ok(
+        thumbImg?.getAttribute('src')?.startsWith('http://localhost/api/map/static-thumbnail?'),
+        `expected resolved localhost cadastral thumbnail URL, got ${thumbImg?.getAttribute('src')}`,
+      );
       await act(async () => {
         thumbImg!.dispatchEvent(new env!.dom.window.Event('error'));
       });
